@@ -773,7 +773,11 @@
                     "6805049": "REV",
                     "6805036": "PENDIENTE POR",
                     "6805048": "FECHA",
-                    "6805037": "ESTADO"
+                    "6805037": "ESTADO",
+                    "6805033": "TIPO DOC",
+                    "6805034": "DISCIPLINA",
+                    "6805039": "AREA",
+                    "6805038": "FASE"
                 },
                 "id_campo_fecha": "6805048",
                 "id_campo_pendiente": "6805036"
@@ -785,6 +789,7 @@
                     "nombre_supervisor": "",
                     "coordinador_shp": "M. Yaranga / W. Benites",
                     "administrador_contratos": "Marco Escobedo",
+                    "ruta_guardado_local": "",
                     "urls_excluidas": [
                         "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.kdWoi4hPRVW1MROh01b5dg&viewModel=detail&moduleId=folders",
                         "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.Z6yRZ6zMTyyDSNy6UTk1hg&viewModel=detail&moduleId=folders"
@@ -815,7 +820,9 @@
                             "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.i94W9j7mS4e57y4YYrmrAg&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 7
                         }
-                    ]
+                    ],
+                    "nombre_empresa_1": "BSIET",
+                    "nombre_empresa_2": "CESEL"
                 }
             }
         },
