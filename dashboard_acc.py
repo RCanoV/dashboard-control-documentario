@@ -1319,7 +1319,7 @@ def _render_vista_carpeta(
         col_f1, col_f2, col_f3 = st.columns(3)
         f_carpetas = None
 
-    estados_disp = ["Todos"]
+    estados_disp = []
     if "ESTADO" in df_c_u.columns:
         serie_est_norm = (
             df_c_u["ESTADO"]
@@ -1328,10 +1328,16 @@ def _render_vista_carpeta(
             .str.strip()
             .replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
         )
-        estados_disp += sorted(serie_est_norm.unique().tolist())
-    f_estado = col_f1.selectbox("Filtrar por Estado", estados_disp, key=f"est_{nombre_carpeta}")
+        estados_disp = sorted(serie_est_norm.unique().tolist())
+    f_estado = col_f1.multiselect(
+        "Filtrar por Estado",
+        options=estados_disp,
+        default=[],
+        placeholder="Todos",
+        key=f"est_{nombre_carpeta}",
+    )
 
-    pend_disp = ["Todos"]
+    pend_disp = []
     if col_pen_real:
         serie_pen_norm = (
             df_c_u[col_pen_real]
@@ -1340,8 +1346,14 @@ def _render_vista_carpeta(
             .str.strip()
             .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
         )
-        pend_disp += sorted(serie_pen_norm.unique().tolist())
-    f_pend = col_f2.selectbox("Filtrar por Pendiente Por", pend_disp, key=f"pen_{nombre_carpeta}")
+        pend_disp = sorted(serie_pen_norm.unique().tolist())
+    f_pend = col_f2.multiselect(
+        "Filtrar por Pendiente Por",
+        options=pend_disp,
+        default=[],
+        placeholder="Todos",
+        key=f"pen_{nombre_carpeta}",
+    )
     f_busq = col_f3.text_input("Buscar código o descripción", key=f"busq_{nombre_carpeta}").strip()
 
     df_filtrado = df_c_u.copy()
@@ -1354,7 +1366,7 @@ def _render_vista_carpeta(
             .replace({"": "Sin Carpeta", "nan": "Sin Carpeta", "None": "Sin Carpeta"})
         )
         df_filtrado = df_filtrado[carp_f.isin(f_carpetas)]
-    if f_estado != "Todos" and "ESTADO" in df_filtrado.columns:
+    if f_estado and "ESTADO" in df_filtrado.columns:
         est_f = (
             df_filtrado["ESTADO"]
             .fillna("")
@@ -1362,8 +1374,8 @@ def _render_vista_carpeta(
             .str.strip()
             .replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
         )
-        df_filtrado = df_filtrado[est_f == f_estado]
-    if f_pend != "Todos" and col_pen_real:
+        df_filtrado = df_filtrado[est_f.isin(f_estado)]
+    if f_pend and col_pen_real:
         pen_f = (
             df_filtrado[col_pen_real]
             .fillna("")
@@ -1371,7 +1383,7 @@ def _render_vista_carpeta(
             .str.strip()
             .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
         )
-        df_filtrado = df_filtrado[pen_f == f_pend]
+        df_filtrado = df_filtrado[pen_f.isin(f_pend)]
     if f_busq:
         mask_b = pd.Series(False, index=df_filtrado.index)
         for col_b in ["CODIGO", "DESCRIPCION"]:
