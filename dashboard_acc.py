@@ -1761,7 +1761,7 @@ elif modo_vista == "🗂️ Consolidado":
 
         tot_s = int(df_agrupado["TOTAL"].sum())
         cer_s = int(df_agrupado["CERRADOS"].sum())
-        anu_s = int(df_agrupado["ANULADOS"].sum())
+        anu_s = int(df_agrupado["ANULADOS"].sum()) if "ANULADOS" in df_agrupado.columns else 0
         pen_s = int(df_agrupado["PENDIENTES"].sum())
         av_s = round(cer_s / tot_s * 100, 1) if tot_s > 0 else 0.0
 
@@ -1875,7 +1875,7 @@ elif modo_vista == "🌐 Reporte Global":
         if not df_glob.empty:
             tot_g = int(df_glob["TOTAL"].sum())
             cer_g = int(df_glob["CERRADOS"].sum())
-            anu_g = int(df_glob["ANULADOS"].sum())
+            anu_g = int(df_glob["ANULADOS"].sum()) if "ANULADOS" in df_glob.columns else 0
             pen_g = int(df_glob["PENDIENTES"].sum())
             av_g = round(cer_g / tot_g * 100, 1) if tot_g > 0 else 0.0
 
