@@ -824,6 +824,49 @@
                     "nombre_empresa_1": "BSIET",
                     "nombre_empresa_2": "CESEL"
                 }
+            },
+            "Construccion": {
+                "Construccion CGI-SHP-002-2026": {
+                    "nombre_proyecto": "I25G50 Ingenieria de Detalle - C602 - BSIET CCCC",
+                    "tipo_contrato": "Tripartito",
+                    "nombre_supervisor": "",
+                    "coordinador_shp": "M. Yaranga / W. Benites",
+                    "administrador_contratos": "Marco Escobedo",
+                    "ruta_guardado_local": "",
+                    "urls_excluidas": [
+                        "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XpQIwl2bTsGKyj0Zq6Po5A&viewModel=detail&moduleId=folders",
+                        "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TAnNbq_wSE2ZtwcYCDDxZg&viewModel=detail&moduleId=folders"
+                    ],
+                    "carpetas_config": [
+                        {
+                            "nombre": "Construccion",
+                            "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.57IjB1H5SE21kdHaCSggmA&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "RFIs",
+                            "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.Ebb0m1piTdOroPuEAcLLog&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 5
+                        },
+                        {
+                            "nombre": "CARTAS",
+                            "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.rZ_nAhabTMOcvYPjV8Et7w&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "RNC",
+                            "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.W56SQyO5Rf-NNxga7tjblA&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "VALORIZACION",
+                            "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.G2NVLxBVTmesPSX_dkiztQ&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        }
+                    ],
+                    "nombre_empresa_1": "BSIET",
+                    "nombre_empresa_2": "CCCC"
+                }
             }
         },
         "I25G40 Mina 09 y 10": {
