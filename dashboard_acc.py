@@ -1788,29 +1788,6 @@ def exportar_reporte_ejecutivo_pdf(
                             paleta,
                         ))
 
-                for cont in sorted(df_to["CONTRATO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
-                    df_ct = _filtrar_df(df_to, cont=cont)
-                    n_carp_c = int(df_ct["CARPETA"].nunique())
-
-                    elements.append(PageBreak())
-                    elements.append(_bloque_encabezado(
-                        f"DETALLE DE CONTRATO  •  {alc}  >  {proy}  >  {tipo}",
-                        cont,
-                        f"Contiene: {n_carp_c} Carpeta(s)  |  Corte: {corte_gen}",
-                        paleta,
-                    ))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_kpis(df_ct, paleta))
-                    elements.append(Spacer(1, 8))
-                    elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                    elements.append(_tabla_agrupada(df_ct, "CARPETA", paleta))
-                    elements.append(Spacer(1, 10))
-                    elements.append(_bloque_pendiente_y_estado(
-                        _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo, cont=cont),
-                        _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo, cont=cont),
-                        paleta,
-                    ))
-
     doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
     buf.seek(0)
     return buf.getvalue()
