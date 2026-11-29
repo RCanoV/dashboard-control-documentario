@@ -1661,7 +1661,9 @@ def exportar_reporte_ejecutivo_pdf(
     elements.append(_tabla_desglose_portada(df_glob, mapa_paletas_alc))
 
     # ==========================================================
+    # ==========================================================
     # 1. ALCANCE -> 2. SUBPROYECTO -> 3. TIPO DE OBRA -> 4. CONTRATO
+    # (Colapsa automáticamente niveles con un solo elemento hijo)
     # ==========================================================
     for alc in alcances_ordenados:
         paleta = mapa_paletas_alc[alc]
@@ -1672,48 +1674,105 @@ def exportar_reporte_ejecutivo_pdf(
         n_tip_a = int(df_a.groupby(["PROYECTO", "TIPO DE OBRA"]).ngroups)
         n_con_a = int(df_a.groupby(["PROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
 
-        elements.append(PageBreak())
-        elements.append(_bloque_encabezado(
-            "ALCANCE",
-            alc,
-            f"Contiene: {n_sub_a} Subproyecto(s)  |  {n_tip_a} Tipo(s) de Obra  |  {n_con_a} Contrato(s)  |  Corte: {corte_gen}",
-            paleta,
-        ))
-        elements.append(Spacer(1, 8))
-        elements.append(_bloque_kpis(df_a, paleta))
-        elements.append(Spacer(1, 8))
-        elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_sec_alc))
-        elements.append(_tabla_agrupada(df_a, "PROYECTO", paleta, col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS DE OBRA"))
-        elements.append(Spacer(1, 10))
-        elements.append(_bloque_pendiente_y_estado(
-            _filtrar_df(df_pen, alc=alc),
-            _filtrar_df(df_est, alc=alc),
-            paleta,
-        ))
+        # Caso 1: El Alcance completo tiene un único contrato -> 1 sola página
+        if n_con_a == 1:
+            proy_u = str(df_a["PROYECTO"].iloc[0])
+            tipo_u = str(df_a["TIPO DE OBRA"].iloc[0])
+            cont_u = str(df_a["CONTRATO"].iloc[0])
+            n_carp_u = int(df_a["CARPETA"].nunique())
+
+            elements.append(PageBreak())
+            elements.append(_bloque_encabezado(
+                f"ALCANCE  •  {alc}",
+                f"{proy_u}  —  {cont_u}",
+                f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
+                paleta,
+            ))
+            elements.append(Spacer(1, 8))
+            elements.append(_bloque_kpis(df_a, paleta))
+            elements.append(Spacer(1, 8))
+            elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
+            elements.append(_tabla_agrupada(df_a, "CARPETA", paleta))
+            elements.append(Spacer(1, 10))
+            elements.append(_bloque_pendiente_y_estado(
+                _filtrar_df(df_pen, alc=alc),
+                _filtrar_df(df_est, alc=alc),
+                paleta,
+            ))
+            continue
+
+        # Mostrar carátula de Alcance solo si agrupa más de 1 Subproyecto
+        if n_sub_a > 1:
+            elements.append(PageBreak())
+            elements.append(_bloque_encabezado(
+                "ALCANCE",
+                alc,
+                f"Contiene: {n_sub_a} Subproyecto(s)  |  {n_tip_a} Tipo(s) de Obra  |  {n_con_a} Contrato(s)  |  Corte: {corte_gen}",
+                paleta,
+            ))
+            elements.append(Spacer(1, 8))
+            elements.append(_bloque_kpis(df_a, paleta))
+            elements.append(Spacer(1, 8))
+            elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_sec_alc))
+            elements.append(_tabla_agrupada(df_a, "PROYECTO", paleta, col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS DE OBRA"))
+            elements.append(Spacer(1, 10))
+            elements.append(_bloque_pendiente_y_estado(
+                _filtrar_df(df_pen, alc=alc),
+                _filtrar_df(df_est, alc=alc),
+                paleta,
+            ))
 
         for proy in sorted(df_a["PROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
             df_p = _filtrar_df(df_a, proy=proy)
             n_tip_p = int(df_p["TIPO DE OBRA"].nunique())
             n_con_p = int(df_p.groupby(["TIPO DE OBRA", "CONTRATO"]).ngroups)
 
-            elements.append(PageBreak())
-            elements.append(_bloque_encabezado(
-                f"SUBPROYECTO  •  {alc}",
-                proy,
-                f"Contiene: {n_tip_p} Tipo(s) de Obra  |  {n_con_p} Contrato(s)  |  Corte: {corte_gen}",
-                paleta,
-            ))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_kpis(df_p, paleta))
-            elements.append(Spacer(1, 8))
-            elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_sec_alc))
-            elements.append(_tabla_agrupada(df_p, "TIPO DE OBRA", paleta, col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
-            elements.append(Spacer(1, 10))
-            elements.append(_bloque_pendiente_y_estado(
-                _filtrar_df(df_pen, alc=alc, proy=proy),
-                _filtrar_df(df_est, alc=alc, proy=proy),
-                paleta,
-            ))
+            # Caso 2: El Subproyecto tiene un único contrato -> 1 sola página
+            if n_con_p == 1:
+                tipo_u = str(df_p["TIPO DE OBRA"].iloc[0])
+                cont_u = str(df_p["CONTRATO"].iloc[0])
+                n_carp_u = int(df_p["CARPETA"].nunique())
+
+                elements.append(PageBreak())
+                elements.append(_bloque_encabezado(
+                    f"SUBPROYECTO  •  {alc}",
+                    f"{proy}  —  {cont_u}",
+                    f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
+                    paleta,
+                ))
+                elements.append(Spacer(1, 8))
+                elements.append(_bloque_kpis(df_p, paleta))
+                elements.append(Spacer(1, 8))
+                elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
+                elements.append(_tabla_agrupada(df_p, "CARPETA", paleta))
+                elements.append(Spacer(1, 10))
+                elements.append(_bloque_pendiente_y_estado(
+                    _filtrar_df(df_pen, alc=alc, proy=proy),
+                    _filtrar_df(df_est, alc=alc, proy=proy),
+                    paleta,
+                ))
+                continue
+
+            # Mostrar carátula de Subproyecto solo si agrupa más de 1 Tipo de Obra
+            if n_tip_p > 1:
+                elements.append(PageBreak())
+                elements.append(_bloque_encabezado(
+                    f"SUBPROYECTO  •  {alc}",
+                    proy,
+                    f"Contiene: {n_tip_p} Tipo(s) de Obra  |  {n_con_p} Contrato(s)  |  Corte: {corte_gen}",
+                    paleta,
+                ))
+                elements.append(Spacer(1, 8))
+                elements.append(_bloque_kpis(df_p, paleta))
+                elements.append(Spacer(1, 8))
+                elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_sec_alc))
+                elements.append(_tabla_agrupada(df_p, "TIPO DE OBRA", paleta, col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
+                elements.append(Spacer(1, 10))
+                elements.append(_bloque_pendiente_y_estado(
+                    _filtrar_df(df_pen, alc=alc, proy=proy),
+                    _filtrar_df(df_est, alc=alc, proy=proy),
+                    paleta,
+                ))
 
             for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                 df_to = _filtrar_df(df_p, tipo=tipo)
@@ -1723,6 +1782,7 @@ def exportar_reporte_ejecutivo_pdf(
                 )
                 n_con_t = len(contratos_tipo)
 
+                # Caso 3: El Tipo de Obra tiene un único contrato -> 1 sola página
                 if n_con_t == 1:
                     cont_unico = contratos_tipo[0]
                     n_carp_u = int(df_to["CARPETA"].nunique())
