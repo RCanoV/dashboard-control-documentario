@@ -108,7 +108,23 @@ def obtener_config_columnas_porcentaje(df: pd.DataFrame) -> dict:
         if _es_columna_porcentaje(col) and pd.api.types.is_numeric_dtype(df[col]):
             cfg[col] = st.column_config.NumberColumn(str(col).upper(), format="%.1f%%")
     return cfg
+def formatear_tabla_tabular(df: pd.DataFrame, cols_jerarquia: list[str]) -> pd.DataFrame:
+    if df is None or df.empty:
+        return df
+    cols_validas = [c for c in cols_jerarquia if c in df.columns]
+    if not cols_validas:
+        return df.copy()
 
+    df_ord = df.sort_values(by=cols_validas, kind="stable").reset_index(drop=True)
+    df_vis = df_ord.copy()
+
+    for i, col in enumerate(cols_validas):
+        cols_hasta_aqui = cols_validas[: i + 1]
+        llave_actual = df_ord[cols_hasta_aqui].astype(str).agg("||".join, axis=1)
+        es_repetido = llave_actual.eq(llave_actual.shift(1))
+        df_vis.loc[es_repetido, col] = ""
+
+    return df_vis
 
 def _resolver_col_pendiente(df: pd.DataFrame, col_pendiente: str = None):
     if df is None or not col_pendiente:
@@ -1835,13 +1851,15 @@ elif modo_vista == "🗂️ Consolidado":
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
 
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_estados"
     if (
         "reporte_global_df" not in st.session_state
+        or "reporte_global_estados_df" not in st.session_state
         or st.session_state.get("reporte_global_corte") != clave_corte_global
     ):
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
         filas_glob = []
+        filas_estados = []
         total_items = len(items_glob)
         barra_g = st.progress(0, text="Cargando resumen global desde Supabase...")
 
@@ -1879,6 +1897,26 @@ elif modo_vista == "🌐 Reporte Global":
                 "CARPETA": item_c["carpeta"],
                 **rk,
             })
+
+            if df_full is not None and not df_full.empty and "ESTADO" in df_full.columns:
+                s_est = (
+                    df_full["ESTADO"]
+                    .fillna("")
+                    .astype(str)
+                    .str.strip()
+                    .replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
+                )
+                for est_nom, cnt in s_est.value_counts().items():
+                    filas_estados.append({
+                        "ALCANCE": item_c["alcance"],
+                        "PROYECTO": item_c["subproyecto"],
+                        "TIPO DE OBRA": item_c["tipo_obra"],
+                        "CONTRATO": item_c["contrato"],
+                        "CARPETA": item_c["carpeta"],
+                        "ESTADO": est_nom,
+                        "CANTIDAD": int(cnt),
+                    })
+
             barra_g.progress(
                 idx / max(1, total_items),
                 text=f"Cargando global: {idx}/{total_items} carpetas ({int(idx / max(1, total_items) * 100)}%)",
@@ -1886,48 +1924,163 @@ elif modo_vista == "🌐 Reporte Global":
 
         barra_g.empty()
         st.session_state["reporte_global_df"] = pd.DataFrame(filas_glob)
+        st.session_state["reporte_global_estados_df"] = pd.DataFrame(filas_estados)
         st.session_state["reporte_global_corte"] = clave_corte_global
 
-    df_glob = st.session_state.get("reporte_global_df", pd.DataFrame())
-    if not df_glob.empty:
-        tot_g = int(df_glob["TOTAL"].sum())
-        cer_g = int(df_glob["CERRADOS"].sum())
-        anu_g = int(df_glob["ANULADOS"].sum()) if "ANULADOS" in df_glob.columns else 0
-        pen_g = int(df_glob["PENDIENTES"].sum())
-        av_g = round(cer_g / tot_g * 100, 1) if tot_g > 0 else 0.0
+    df_glob_base = st.session_state.get("reporte_global_df", pd.DataFrame())
+    df_est_base = st.session_state.get("reporte_global_estados_df", pd.DataFrame())
 
-        kg1, kg2, kg3, kg4, kg5 = st.columns(5)
-        kg1.metric("📄 Total Global", tot_g)
-        kg2.metric("✅ Cerrados", cer_g, help="Incluye documentos anulados")
-        kg3.metric("🚫 Anulados", anu_g)
-        kg4.metric("⏳ Pendientes", pen_g)
-        kg5.metric("📈 Avance Global", f"{av_g:.1f}%")
+    if not df_glob_base.empty:
+        # --- Filtros en cascada ---
+        st.markdown("#### 🔍 Filtros del Reporte Global")
+        fg1, fg2, fg3, fg4, fg5 = st.columns(5)
 
-        df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
-        fig_g = px.bar(
-            df_graf_g,
-            x="PROYECTO",
-            y=["CERRADOS", "PENDIENTES"],
-            barmode="stack",
-            color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
-            title="📊 Estado Documentario Global por Proyecto",
-        )
-        fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
-        st.plotly_chart(fig_g, width="stretch")
+        alc_opts = sorted(df_glob_base["ALCANCE"].dropna().unique().tolist())
+        f_alc = fg1.multiselect("Alcance", alc_opts, default=[], placeholder="Todos", key="glob_f_alc")
+        df_tmp = df_glob_base[df_glob_base["ALCANCE"].isin(f_alc)] if f_alc else df_glob_base
 
-        st.dataframe(
-            df_glob,
-            width="stretch",
-            hide_index=True,
-            column_config=obtener_config_columnas_porcentaje(df_glob),
-        )
-        st.download_button(
-            label="📥 Descargar Reporte Global (Excel)",
-            data=exportar_df_a_excel(df_glob, "Reporte Global", metadata_base, RUTA_LOGO),
-            file_name="Reporte_Global_ACC.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            key="dl_global_xlsx",
-        )
+        proy_opts = sorted(df_tmp["PROYECTO"].dropna().unique().tolist())
+        f_proy = fg2.multiselect("Proyecto", proy_opts, default=[], placeholder="Todos", key="glob_f_proy")
+        df_tmp = df_tmp[df_tmp["PROYECTO"].isin(f_proy)] if f_proy else df_tmp
+
+        tipo_opts = sorted(df_tmp["TIPO DE OBRA"].dropna().unique().tolist())
+        f_tipo = fg3.multiselect("Tipo de Obra", tipo_opts, default=[], placeholder="Todos", key="glob_f_tipo")
+        df_tmp = df_tmp[df_tmp["TIPO DE OBRA"].isin(f_tipo)] if f_tipo else df_tmp
+
+        cont_opts = sorted(df_tmp["CONTRATO"].dropna().unique().tolist())
+        f_cont = fg4.multiselect("Contrato", cont_opts, default=[], placeholder="Todos", key="glob_f_cont")
+        df_tmp = df_tmp[df_tmp["CONTRATO"].isin(f_cont)] if f_cont else df_tmp
+
+        carp_opts = sorted(df_tmp["CARPETA"].dropna().unique().tolist())
+        f_carp = fg5.multiselect("Carpeta", carp_opts, default=[], placeholder="Todas", key="glob_f_carp")
+        df_glob = df_tmp[df_tmp["CARPETA"].isin(f_carp)].copy() if f_carp else df_tmp.copy()
+
+        # Filtrar también la tabla de estados
+        df_est_f = df_est_base.copy()
+        if not df_est_f.empty:
+            if f_alc:
+                df_est_f = df_est_f[df_est_f["ALCANCE"].isin(f_alc)]
+            if f_proy:
+                df_est_f = df_est_f[df_est_f["PROYECTO"].isin(f_proy)]
+            if f_tipo:
+                df_est_f = df_est_f[df_est_f["TIPO DE OBRA"].isin(f_tipo)]
+            if f_cont:
+                df_est_f = df_est_f[df_est_f["CONTRATO"].isin(f_cont)]
+            if f_carp:
+                df_est_f = df_est_f[df_est_f["CARPETA"].isin(f_carp)]
+
+        if df_glob.empty:
+            st.warning("No hay registros para los filtros seleccionados.")
+        else:
+            tot_g = int(df_glob["TOTAL"].sum())
+            cer_g = int(df_glob["CERRADOS"].sum())
+            anu_g = int(df_glob["ANULADOS"].sum()) if "ANULADOS" in df_glob.columns else 0
+            pen_g = int(df_glob["PENDIENTES"].sum())
+            av_g = round(cer_g / tot_g * 100, 1) if tot_g > 0 else 0.0
+
+            kg1, kg2, kg3, kg4, kg5 = st.columns(5)
+            kg1.metric("📄 Total Global", tot_g)
+            kg2.metric("✅ Cerrados", cer_g, help="Incluye documentos anulados")
+            kg3.metric("🚫 Anulados", anu_g)
+            kg4.metric("⏳ Pendientes", pen_g)
+            kg5.metric("📈 Avance Global", f"{av_g:.1f}%")
+
+            # --- Gráficos: Avance por Proyecto + Distribución por Estado ---
+            gg1, gg2 = st.columns(2)
+            with gg1:
+                df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
+                fig_g = px.bar(
+                    df_graf_g,
+                    x="PROYECTO",
+                    y=["CERRADOS", "PENDIENTES"],
+                    barmode="stack",
+                    color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
+                    title="📊 Estado Documentario Global por Proyecto",
+                )
+                fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
+                st.plotly_chart(fig_g, width="stretch", key="graf_glob_proy")
+
+            with gg2:
+                if not df_est_f.empty:
+                    df_est_res = (
+                        df_est_f.groupby("ESTADO", as_index=False)["CANTIDAD"]
+                        .sum()
+                        .sort_values("CANTIDAD", ascending=False)
+                    )
+                    tot_est = int(df_est_res["CANTIDAD"].sum())
+                    df_est_res["PORCENTAJE (%)"] = (
+                        (df_est_res["CANTIDAD"] / max(1, tot_est) * 100).round(1)
+                    )
+                    fig_ge = px.bar(
+                        df_est_res,
+                        x="ESTADO",
+                        y="CANTIDAD",
+                        color="ESTADO",
+                        text="CANTIDAD",
+                        title="📊 Distribución Global por Estado",
+                    )
+                    fig_ge.update_traces(textposition="outside")
+                    fig_ge.update_layout(
+                        showlegend=False,
+                        height=360,
+                        xaxis_title="",
+                        yaxis_title="Documentos",
+                    )
+                    st.plotly_chart(fig_ge, width="stretch", key="graf_glob_est")
+                else:
+                    df_est_res = pd.DataFrame(columns=["ESTADO", "CANTIDAD", "PORCENTAJE (%)"])
+
+            # --- Tabla Resumen por Estado ---
+            if not df_est_res.empty:
+                with st.expander("📌 Tabla Resumen Global por Estado del Documento", expanded=True):
+                    df_est_tabla = pd.concat(
+                        [
+                            df_est_res,
+                            pd.DataFrame([{
+                                "ESTADO": "TOTAL",
+                                "CANTIDAD": int(df_est_res["CANTIDAD"].sum()),
+                                "PORCENTAJE (%)": 100.0,
+                            }]),
+                        ],
+                        ignore_index=True,
+                    )
+                    st.dataframe(
+                        df_est_tabla,
+                        width="stretch",
+                        hide_index=True,
+                        column_config=obtener_config_columnas_porcentaje(df_est_tabla),
+                    )
+
+            # --- Tabla Tabular sin repetición de Alcance, Proyecto, Tipo de Obra y Contrato ---
+            st.markdown("#### 📋 Resumen Global en Formato Tabular")
+            df_glob_tabular = formatear_tabla_tabular(
+                df_glob,
+                ["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"],
+            )
+            st.dataframe(
+                df_glob_tabular,
+                width="stretch",
+                hide_index=True,
+                column_config=obtener_config_columnas_porcentaje(df_glob_tabular),
+            )
+
+            c_gdl1, c_gdl2 = st.columns(2)
+            c_gdl1.download_button(
+                label="📥 Descargar Reporte Global (Excel)",
+                data=exportar_df_a_excel(df_glob_tabular, "Reporte Global", metadata_base, RUTA_LOGO),
+                file_name="Reporte_Global_ACC.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_global_xlsx",
+                width="stretch",
+            )
+            c_gdl2.download_button(
+                label="📄 Descargar Reporte Global (PDF)",
+                data=exportar_df_a_pdf(df_glob_tabular, "Reporte Global", metadata_base, RUTA_LOGO),
+                file_name="Reporte_Global_ACC.pdf",
+                mime="application/pdf",
+                key="dl_global_pdf",
+                width="stretch",
+            )
     else:
         st.info("No hay contratos configurados o datos disponibles para el corte actual.")
 
