@@ -1834,85 +1834,102 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    if st.button("🚀 Cargar Todos los Contratos Configurados", type="primary", key="btn_cargar_global"):
+
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}"
+    if (
+        "reporte_global_df" not in st.session_state
+        or st.session_state.get("reporte_global_corte") != clave_corte_global
+    ):
+        items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
         filas_glob = []
-        with st.spinner("Cargando todos los contratos configurados..."):
-            for item_c in listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS):
-                c_ctx = {
-                    "_alcance": item_c["alcance"],
-                    "_subproyecto": item_c["subproyecto"],
-                    "_tipo_obra": item_c["tipo_obra"],
-                    "_contrato": item_c["contrato"],
-                    "carpetas": [{
-                        "carpeta": item_c["carpeta"],
-                        "nombre_pestana": item_c["carpeta"],
-                        "url": item_c["url"],
-                        "longitud_maxima": item_c["longitud_maxima"],
-                    }],
-                    "urls_excluidas": item_c["urls_excluidas"],
-                    "campos_personalizados": item_c["config_sub"].get("campos_personalizados", {}),
-                    "id_campo_fecha": item_c["config_sub"].get("id_campo_fecha", "6011839"),
-                    "id_campo_pendiente": item_c["config_sub"].get("id_campo_pendiente", "6011840"),
-                }
-                paq = extraer_datos_contrato_completo(
-                    contrato_key=f"{item_c['contrato']}::{item_c['carpeta']}",
-                    info_contrato_tuple=_congelar_estructura(c_ctx),
-                    periodo_corte=periodo_actual,
-                    version_cache=st.session_state.version_cache,
-                )
-                cp = paq.get("col_pendiente", "PENDIENTE POR")
-                df_full = paq.get("datos_completos", {}).get(item_c["carpeta"], pd.DataFrame())
-                rk = construir_resumen_carpeta(df_full, cp)
-                filas_glob.append({
-                    "ALCANCE": item_c["alcance"],
-                    "PROYECTO": item_c["subproyecto"],
-                    "TIPO DE OBRA": item_c["tipo_obra"],
-                    "CONTRATO": item_c["contrato"],
-                    "CARPETA": item_c["carpeta"],
-                    **rk,
-                })
-        df_glob = pd.DataFrame(filas_glob)
-        if not df_glob.empty:
-            tot_g = int(df_glob["TOTAL"].sum())
-            cer_g = int(df_glob["CERRADOS"].sum())
-            anu_g = int(df_glob["ANULADOS"].sum()) if "ANULADOS" in df_glob.columns else 0
-            pen_g = int(df_glob["PENDIENTES"].sum())
-            av_g = round(cer_g / tot_g * 100, 1) if tot_g > 0 else 0.0
+        total_items = len(items_glob)
+        barra_g = st.progress(0, text="Cargando resumen global desde Supabase...")
 
-            kg1, kg2, kg3, kg4, kg5 = st.columns(5)
-            kg1.metric("📄 Total Global", tot_g)
-            kg2.metric("✅ Cerrados", cer_g, help="Incluye documentos anulados")
-            kg3.metric("🚫 Anulados", anu_g)
-            kg4.metric("⏳ Pendientes", pen_g)
-            kg5.metric("📈 Avance Global", f"{av_g:.1f}%")
+        for idx, item_c in enumerate(items_glob, start=1):
+            c_ctx = {
+                "_alcance": item_c["alcance"],
+                "_subproyecto": item_c["subproyecto"],
+                "_tipo_obra": item_c["tipo_obra"],
+                "_contrato": item_c["contrato"],
+                "carpetas": [{
+                    "carpeta": item_c["carpeta"],
+                    "nombre_pestana": item_c["carpeta"],
+                    "url": item_c["url"],
+                    "longitud_maxima": item_c["longitud_maxima"],
+                }],
+                "urls_excluidas": item_c["urls_excluidas"],
+                "campos_personalizados": item_c["config_sub"].get("campos_personalizados", {}),
+                "id_campo_fecha": item_c["config_sub"].get("id_campo_fecha", "6011839"),
+                "id_campo_pendiente": item_c["config_sub"].get("id_campo_pendiente", "6011840"),
+            }
+            paq = extraer_datos_contrato_completo(
+                contrato_key=f"{item_c['contrato']}::{item_c['carpeta']}",
+                info_contrato_tuple=_congelar_estructura(c_ctx),
+                periodo_corte=periodo_actual,
+                version_cache=st.session_state.version_cache,
+            )
+            cp = paq.get("col_pendiente", "PENDIENTE POR")
+            df_full = paq.get("datos_completos", {}).get(item_c["carpeta"], pd.DataFrame())
+            rk = construir_resumen_carpeta(df_full, cp)
+            filas_glob.append({
+                "ALCANCE": item_c["alcance"],
+                "PROYECTO": item_c["subproyecto"],
+                "TIPO DE OBRA": item_c["tipo_obra"],
+                "CONTRATO": item_c["contrato"],
+                "CARPETA": item_c["carpeta"],
+                **rk,
+            })
+            barra_g.progress(
+                idx / max(1, total_items),
+                text=f"Cargando global: {idx}/{total_items} carpetas ({int(idx / max(1, total_items) * 100)}%)",
+            )
 
-            df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
-            fig_g = px.bar(
-                df_graf_g,
-                x="PROYECTO",
-                y=["CERRADOS", "PENDIENTES"],
-                barmode="stack",
-                color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
-                title="📊 Estado Documentario Global por Proyecto",
-            )
-            fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
-            st.plotly_chart(fig_g, width="stretch")
+        barra_g.empty()
+        st.session_state["reporte_global_df"] = pd.DataFrame(filas_glob)
+        st.session_state["reporte_global_corte"] = clave_corte_global
 
-            st.dataframe(
-                df_glob,
-                width="stretch",
-                hide_index=True,
-                column_config=obtener_config_columnas_porcentaje(df_glob),
-            )
-            st.download_button(
-                label="📥 Descargar Reporte Global (Excel)",
-                data=exportar_df_a_excel(df_glob, "Reporte Global", metadata_base, RUTA_LOGO),
-                file_name="Reporte_Global_ACC.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="dl_global_xlsx",
-            )
+    df_glob = st.session_state.get("reporte_global_df", pd.DataFrame())
+    if not df_glob.empty:
+        tot_g = int(df_glob["TOTAL"].sum())
+        cer_g = int(df_glob["CERRADOS"].sum())
+        anu_g = int(df_glob["ANULADOS"].sum()) if "ANULADOS" in df_glob.columns else 0
+        pen_g = int(df_glob["PENDIENTES"].sum())
+        av_g = round(cer_g / tot_g * 100, 1) if tot_g > 0 else 0.0
+
+        kg1, kg2, kg3, kg4, kg5 = st.columns(5)
+        kg1.metric("📄 Total Global", tot_g)
+        kg2.metric("✅ Cerrados", cer_g, help="Incluye documentos anulados")
+        kg3.metric("🚫 Anulados", anu_g)
+        kg4.metric("⏳ Pendientes", pen_g)
+        kg5.metric("📈 Avance Global", f"{av_g:.1f}%")
+
+        df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
+        fig_g = px.bar(
+            df_graf_g,
+            x="PROYECTO",
+            y=["CERRADOS", "PENDIENTES"],
+            barmode="stack",
+            color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
+            title="📊 Estado Documentario Global por Proyecto",
+        )
+        fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
+        st.plotly_chart(fig_g, width="stretch")
+
+        st.dataframe(
+            df_glob,
+            width="stretch",
+            hide_index=True,
+            column_config=obtener_config_columnas_porcentaje(df_glob),
+        )
+        st.download_button(
+            label="📥 Descargar Reporte Global (Excel)",
+            data=exportar_df_a_excel(df_glob, "Reporte Global", metadata_base, RUTA_LOGO),
+            file_name="Reporte_Global_ACC.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_global_xlsx",
+        )
     else:
-        st.info("Haz clic en **🚀 Cargar Todos los Contratos Configurados** para generar el resumen global.")
+        st.info("No hay contratos configurados o datos disponibles para el corte actual.")
 
 # --- 4. Constructor Dinámico de Reporte Personalizado ---
 elif modo_vista == "🛠️ Constructor Dinámico":
