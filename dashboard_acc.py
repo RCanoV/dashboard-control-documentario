@@ -1264,60 +1264,60 @@ def exportar_reporte_ejecutivo_pdf(
     doc = SimpleDocTemplate(
         buf,
         pagesize=landscape(letter),
-        leftMargin=30,
-        rightMargin=30,
-        topMargin=28,
-        bottomMargin=36,
+        leftMargin=28,
+        rightMargin=28,
+        topMargin=24,
+        bottomMargin=34,
     )
-    ancho_util = 732
+    ancho_util = 736
     styles = getSampleStyleSheet()
 
     st_sub_portada = ParagraphStyle(
         "SubPortada", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=10, leading=14, textColor=colors.HexColor("#4A5568"),
+        fontSize=9.5, leading=13, textColor=colors.HexColor("#4A5568"),
     )
     st_seccion = ParagraphStyle(
         "SecPdf", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=11, leading=14, textColor=colors.HexColor("#1A365D"),
-        spaceBefore=8, spaceAfter=6,
+        fontSize=9.5, leading=12, textColor=colors.HexColor("#1A365D"),
+        spaceBefore=6, spaceAfter=4,
     )
     st_hdr = ParagraphStyle(
         "HdrEj", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=8, leading=10, textColor=colors.whitesmoke,
+        fontSize=7.5, leading=9.5, textColor=colors.whitesmoke,
     )
     st_cell = ParagraphStyle(
         "CellEj", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=8, leading=10, textColor=colors.HexColor("#1A202C"),
+        fontSize=7.5, leading=9.5, textColor=colors.HexColor("#1A202C"),
     )
     st_cell_bold = ParagraphStyle(
         "CellEjBold", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=8, leading=10, textColor=colors.HexColor("#1A365D"),
+        fontSize=7.5, leading=9.5, textColor=colors.HexColor("#1A365D"),
     )
     st_kpi_lbl = ParagraphStyle(
         "KpiLbl", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=7.5, leading=9, alignment=1, textColor=colors.HexColor("#4A5568"),
+        fontSize=7, leading=9, alignment=1, textColor=colors.HexColor("#4A5568"),
     )
     st_kpi_val = ParagraphStyle(
         "KpiVal", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=14, leading=17, alignment=1, textColor=colors.HexColor("#1A365D"),
+        fontSize=13, leading=16, alignment=1, textColor=colors.HexColor("#1A365D"),
     )
 
     def _bloque_encabezado(etiqueta_nivel: str, titulo: str, subtitulo: str):
         logo = (
-            RLImage(ruta_logo, width=105, height=34, kind="proportional")
+            RLImage(ruta_logo, width=100, height=32, kind="proportional")
             if os.path.exists(ruta_logo)
             else Paragraph("", styles["Normal"])
         )
         txt = (
             f"<font size=8 color='#2B6CB0'><b>{_esc(etiqueta_nivel.upper())}</b></font><br/>"
-            f"<b><font size=16 color='#1A365D'>{_esc(titulo)}</font></b><br/>"
-            f"<font size=9 color='#4A5568'>{_esc(subtitulo)}</font>"
+            f"<b><font size=14 color='#1A365D'>{_esc(titulo)}</font></b><br/>"
+            f"<font size=8.5 color='#4A5568'>{_esc(subtitulo)}</font>"
         )
-        t_cab = Table([[logo, Paragraph(txt, st_sub_portada)]], colWidths=[125, ancho_util - 125])
+        t_cab = Table([[logo, Paragraph(txt, st_sub_portada)]], colWidths=[118, ancho_util - 118])
         t_cab.setStyle(TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LINEBELOW", (0, 0), (-1, 0), 1.5, colors.HexColor("#1A365D")),
-            ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
         ]))
         return t_cab
 
@@ -1349,21 +1349,29 @@ def exportar_reporte_ejecutivo_pdf(
             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7FAFC")),
             ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#CBD5E0")),
             ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-            ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         return t_kpi
 
-    def _tabla_agrupada(df_sub: pd.DataFrame, col_grupo: str):
+    def _tabla_agrupada(
+        df_sub: pd.DataFrame,
+        col_grupo: str,
+        col_hijo: str = None,
+        etiqueta_hijo: str = None,
+    ):
         if df_sub is None or df_sub.empty:
             return Paragraph("Sin registros.", st_cell)
 
-        cols_num = ["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]
         df_tmp = df_sub.copy()
         if "ANULADOS" not in df_tmp.columns:
             df_tmp["ANULADOS"] = 0
 
-        grp = df_tmp.groupby(col_grupo, as_index=False)[cols_num].sum()
+        grp = df_tmp.groupby(col_grupo, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]].sum()
+        if col_hijo and col_hijo in df_tmp.columns:
+            conteos = df_tmp.groupby(col_grupo)[col_hijo].nunique().reset_index(name="_HIJOS")
+            grp = grp.merge(conteos, on=col_grupo, how="left")
+
         grp["AVANCE (%)"] = (grp["CERRADOS"] / grp["TOTAL"].replace(0, 1) * 100).round(1)
         grp = grp.sort_values(by="TOTAL", ascending=False)
 
@@ -1373,35 +1381,54 @@ def exportar_reporte_ejecutivo_pdf(
         tot_t = int(grp["TOTAL"].sum())
         tot_av = round(tot_c / tot_t * 100, 1) if tot_t > 0 else 0.0
 
-        enc = [Paragraph(h, st_hdr) for h in [col_grupo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE (%)"]]
-        mat = [enc]
+        tiene_hijo = bool(col_hijo and "_HIJOS" in grp.columns)
+        if tiene_hijo:
+            headers = [col_grupo, etiqueta_hijo or col_hijo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE (%)"]
+            anchos = [
+                ancho_util * 0.34, ancho_util * 0.12,
+                ancho_util * 0.11, ancho_util * 0.10, ancho_util * 0.11, ancho_util * 0.11, ancho_util * 0.11,
+            ]
+        else:
+            headers = [col_grupo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE (%)"]
+            anchos = [
+                ancho_util * 0.40,
+                ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12,
+            ]
+
+        mat = [[Paragraph(h, st_hdr) for h in headers]]
         for _, r in grp.iterrows():
-            mat.append([
-                Paragraph(_esc(r[col_grupo]), st_cell),
+            fila = [Paragraph(_esc(r[col_grupo]), st_cell)]
+            if tiene_hijo:
+                fila.append(Paragraph(f"{int(r['_HIJOS']):,}", st_cell))
+            fila.extend([
                 Paragraph(f"{int(r['CERRADOS']):,}", st_cell),
                 Paragraph(f"{int(r['ANULADOS']):,}", st_cell),
                 Paragraph(f"{int(r['PENDIENTES']):,}", st_cell),
                 Paragraph(f"{int(r['TOTAL']):,}", st_cell),
                 Paragraph(f"{float(r['AVANCE (%)']):.1f}%", st_cell),
             ])
-        mat.append([
-            Paragraph("TOTAL GENERAL", st_cell_bold),
+            mat.append(fila)
+
+        fila_tot = [Paragraph("TOTAL GENERAL", st_cell_bold)]
+        if tiene_hijo:
+            fila_tot.append(Paragraph(f"{int(grp['_HIJOS'].sum()):,}", st_cell_bold))
+        fila_tot.extend([
             Paragraph(f"{tot_c:,}", st_cell_bold),
             Paragraph(f"{tot_a:,}", st_cell_bold),
             Paragraph(f"{tot_p:,}", st_cell_bold),
             Paragraph(f"{tot_t:,}", st_cell_bold),
             Paragraph(f"{tot_av:.1f}%", st_cell_bold),
         ])
+        mat.append(fila_tot)
 
-        anchos = [ancho_util * 0.40, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12]
         t = Table(mat, repeatRows=1, colWidths=anchos)
         estilos = [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1A365D")),
             ("BACKGROUND", (0, len(mat) - 1), (-1, len(mat) - 1), colors.HexColor("#EDF2F7")),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
         ]
         for i in range(1, len(mat) - 1):
             if i % 2 == 0:
@@ -1431,14 +1458,14 @@ def exportar_reporte_ejecutivo_pdf(
             Paragraph("100.0%", st_cell_bold),
         ])
 
-        t = Table(mat, repeatRows=1, colWidths=[ancho_tabla * 0.56, ancho_tabla * 0.22, ancho_tabla * 0.22])
+        t = Table(mat, repeatRows=1, colWidths=[ancho_tabla * 0.54, ancho_tabla * 0.23, ancho_tabla * 0.23])
         estilos = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1A365D")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2B6CB0")),
             ("BACKGROUND", (0, len(mat) - 1), (-1, len(mat) - 1), colors.HexColor("#EDF2F7")),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ]
         for i in range(1, len(mat) - 1):
             if i % 2 == 0:
@@ -1446,95 +1473,157 @@ def exportar_reporte_ejecutivo_pdf(
         t.setStyle(TableStyle(estilos))
         return t
 
+    def _bloque_pendiente_y_estado(df_pen_sub: pd.DataFrame, df_est_sub: pd.DataFrame):
+        ancho_lado = (ancho_util - 16) / 2
+        t_pen = _tabla_conteo(df_pen_sub, "PENDIENTE POR", ancho_lado)
+        t_est = _tabla_conteo(df_est_sub, "ESTADO", ancho_lado)
+
+        cont = Table(
+            [
+                [Paragraph("RESUMEN POR PENDIENTE POR", st_seccion), Paragraph("RESUMEN POR ESTADO", st_seccion)],
+                [t_pen, t_est],
+            ],
+            colWidths=[ancho_lado + 8, ancho_lado + 8],
+        )
+        cont.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (0, -1), 0),
+            ("RIGHTPADDING", (0, 0), (0, -1), 8),
+            ("LEFTPADDING", (1, 0), (1, -1), 8),
+            ("RIGHTPADDING", (1, 0), (1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]))
+        return cont
+
+    def _filtrar_df(df_src: pd.DataFrame, alc=None, proy=None, tipo=None, cont=None) -> pd.DataFrame:
+        if df_src is None or df_src.empty:
+            return pd.DataFrame()
+        out = df_src
+        if alc is not None:
+            out = out[out["ALCANCE"] == alc]
+        if proy is not None:
+            out = out[out["PROYECTO"] == proy]
+        if tipo is not None:
+            out = out[out["TIPO DE OBRA"] == tipo]
+        if cont is not None:
+            out = out[out["CONTRATO"] == cont]
+        return out
+
     elements = []
     fecha_gen = metadata.get("fecha", "")
     corte_gen = metadata.get("corte", "")
 
-    # 1. CARÁTULA GLOBAL — TODOS LOS PROYECTOS
+    # ==========================================================
+    # 0. CARÁTULA GLOBAL — TODOS LOS ALCANCES
+    # ==========================================================
+    n_alc = int(df_glob["ALCANCE"].nunique())
+    n_sub = int(df_glob["PROYECTO"].nunique())
+    n_tip = int(df_glob.groupby(["ALCANCE", "PROYECTO", "TIPO DE OBRA"]).ngroups)
+    n_con = int(df_glob.groupby(["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
+
     elements.append(_bloque_encabezado(
         "REPORTE EJECUTIVO GLOBAL",
-        "RESUMEN GENERAL DE PROYECTOS — SHOUGANG HIERRO PERÚ",
-        f"Corte: {corte_gen}  |  Fecha de generación: {fecha_gen}",
+        "RESUMEN GENERAL DE ALCANCES — SHOUGANG HIERRO PERÚ",
+        f"{n_alc} Alcance(s)  |  {n_sub} Subproyecto(s)  |  {n_tip} Tipo(s) de Obra  |  {n_con} Contrato(s)  |  Corte: {corte_gen} ({fecha_gen})",
     ))
-    elements.append(Spacer(1, 12))
+    elements.append(Spacer(1, 8))
     elements.append(_bloque_kpis(df_glob))
-    elements.append(Spacer(1, 12))
-    elements.append(Paragraph("RESUMEN CONSOLIDADO POR PROYECTO", st_seccion))
-    elements.append(_tabla_agrupada(df_glob, "PROYECTO"))
+    elements.append(Spacer(1, 8))
+    elements.append(Paragraph("RESUMEN CONSOLIDADO POR ALCANCE", st_seccion))
+    elements.append(_tabla_agrupada(df_glob, "ALCANCE", col_hijo="PROYECTO", etiqueta_hijo="SUBPROYECTOS"))
+    elements.append(Spacer(1, 10))
+    elements.append(_bloque_pendiente_y_estado(df_pen, df_est))
 
-    # 2. CARÁTULAS POR PROYECTO -> TIPO DE OBRA -> CONTRATO
-    proyectos_unicos = sorted(df_glob["PROYECTO"].dropna().unique().tolist())
-    for proy in proyectos_unicos:
-        df_p = df_glob[df_glob["PROYECTO"] == proy]
-        alc_p = ", ".join(sorted(df_p["ALCANCE"].dropna().unique().tolist()))
+    # ==========================================================
+    # 1. ALCANCE -> 2. SUBPROYECTO -> 3. TIPO DE OBRA -> 4. CONTRATO
+    # ==========================================================
+    for alc in sorted(df_glob["ALCANCE"].dropna().unique().tolist()):
+        df_a = _filtrar_df(df_glob, alc=alc)
+        n_sub_a = int(df_a["PROYECTO"].nunique())
+        n_tip_a = int(df_a.groupby(["PROYECTO", "TIPO DE OBRA"]).ngroups)
+        n_con_a = int(df_a.groupby(["PROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
 
         elements.append(PageBreak())
         elements.append(_bloque_encabezado(
-            f"PROYECTO  •  {alc_p}",
-            proy,
-            f"Resumen ejecutivo agrupado por Tipo de Obra  |  Corte: {corte_gen}",
+            "ALCANCE",
+            alc,
+            f"Contiene: {n_sub_a} Subproyecto(s)  |  {n_tip_a} Tipo(s) de Obra  |  {n_con_a} Contrato(s)  |  Corte: {corte_gen}",
         ))
-        elements.append(Spacer(1, 12))
-        elements.append(_bloque_kpis(df_p))
-        elements.append(Spacer(1, 12))
-        elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_seccion))
-        elements.append(_tabla_agrupada(df_p, "TIPO DE OBRA"))
+        elements.append(Spacer(1, 8))
+        elements.append(_bloque_kpis(df_a))
+        elements.append(Spacer(1, 8))
+        elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_seccion))
+        elements.append(_tabla_agrupada(df_a, "PROYECTO", col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS DE OBRA"))
+        elements.append(Spacer(1, 10))
+        elements.append(_bloque_pendiente_y_estado(
+            _filtrar_df(df_pen, alc=alc),
+            _filtrar_df(df_est, alc=alc),
+        ))
 
-        tipos_unicos = sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist())
-        for tipo in tipos_unicos:
-            df_to = df_p[df_p["TIPO DE OBRA"] == tipo]
+        for proy in sorted(df_a["PROYECTO"].dropna().unique().tolist()):
+            df_p = _filtrar_df(df_a, proy=proy)
+            n_tip_p = int(df_p["TIPO DE OBRA"].nunique())
+            n_con_p = int(df_p.groupby(["TIPO DE OBRA", "CONTRATO"]).ngroups)
 
             elements.append(PageBreak())
             elements.append(_bloque_encabezado(
-                f"TIPO DE OBRA  •  {proy}",
-                tipo,
-                f"Resumen ejecutivo agrupado por Contrato  |  Corte: {corte_gen}",
+                f"SUBPROYECTO  •  {alc}",
+                proy,
+                f"Contiene: {n_tip_p} Tipo(s) de Obra  |  {n_con_p} Contrato(s)  |  Corte: {corte_gen}",
             ))
-            elements.append(Spacer(1, 12))
-            elements.append(_bloque_kpis(df_to))
-            elements.append(Spacer(1, 12))
-            elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_seccion))
-            elements.append(_tabla_agrupada(df_to, "CONTRATO"))
+            elements.append(Spacer(1, 8))
+            elements.append(_bloque_kpis(df_p))
+            elements.append(Spacer(1, 8))
+            elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_seccion))
+            elements.append(_tabla_agrupada(df_p, "TIPO DE OBRA", col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
+            elements.append(Spacer(1, 10))
+            elements.append(_bloque_pendiente_y_estado(
+                _filtrar_df(df_pen, alc=alc, proy=proy),
+                _filtrar_df(df_est, alc=alc, proy=proy),
+            ))
 
-            contratos_unicos = sorted(df_to["CONTRATO"].dropna().unique().tolist())
-            for cont in contratos_unicos:
-                df_ct = df_to[df_to["CONTRATO"] == cont]
-
-                df_pen_ct = (
-                    df_pen[
-                        (df_pen["PROYECTO"] == proy)
-                        & (df_pen["TIPO DE OBRA"] == tipo)
-                        & (df_pen["CONTRATO"] == cont)
-                    ]
-                    if (df_pen is not None and not df_pen.empty)
-                    else pd.DataFrame()
-                )
-                df_est_ct = (
-                    df_est[
-                        (df_est["PROYECTO"] == proy)
-                        & (df_est["TIPO DE OBRA"] == tipo)
-                        & (df_est["CONTRATO"] == cont)
-                    ]
-                    if (df_est is not None and not df_est.empty)
-                    else pd.DataFrame()
-                )
+            for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist()):
+                df_to = _filtrar_df(df_p, tipo=tipo)
+                n_con_t = int(df_to["CONTRATO"].nunique())
 
                 elements.append(PageBreak())
                 elements.append(_bloque_encabezado(
-                    f"DETALLE DE CONTRATO  •  {proy}  >  {tipo}",
-                    cont,
-                    f"Resúmenes por Pendiente Por y por Estado  |  Corte: {corte_gen}",
+                    f"TIPO DE OBRA  •  {alc}  >  {proy}",
+                    tipo,
+                    f"Contiene: {n_con_t} Contrato(s)  |  Corte: {corte_gen}",
                 ))
+                elements.append(Spacer(1, 8))
+                elements.append(_bloque_kpis(df_to))
+                elements.append(Spacer(1, 8))
+                elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_seccion))
+                elements.append(_tabla_agrupada(df_to, "CONTRATO", col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
                 elements.append(Spacer(1, 10))
-                elements.append(_bloque_kpis(df_ct))
-                elements.append(Spacer(1, 12))
+                elements.append(_bloque_pendiente_y_estado(
+                    _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo),
+                    _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo),
+                ))
 
-                elements.append(Paragraph("1. RESUMEN POR PENDIENTE POR (RESPONSABLE)", st_seccion))
-                elements.append(_tabla_conteo(df_pen_ct, "PENDIENTE POR", ancho_util))
-                elements.append(Spacer(1, 12))
+                for cont in sorted(df_to["CONTRATO"].dropna().unique().tolist()):
+                    df_ct = _filtrar_df(df_to, cont=cont)
+                    n_carp_c = int(df_ct["CARPETA"].nunique())
 
-                elements.append(Paragraph("2. RESUMEN POR ESTADO DEL DOCUMENTO", st_seccion))
-                elements.append(_tabla_conteo(df_est_ct, "ESTADO", ancho_util))
+                    elements.append(PageBreak())
+                    elements.append(_bloque_encabezado(
+                        f"DETALLE DE CONTRATO  •  {alc}  >  {proy}  >  {tipo}",
+                        cont,
+                        f"Contiene: {n_carp_c} Carpeta(s)  |  Corte: {corte_gen}",
+                    ))
+                    elements.append(Spacer(1, 8))
+                    elements.append(_bloque_kpis(df_ct))
+                    elements.append(Spacer(1, 8))
+                    elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_seccion))
+                    elements.append(_tabla_agrupada(df_ct, "CARPETA"))
+                    elements.append(Spacer(1, 10))
+                    elements.append(_bloque_pendiente_y_estado(
+                        _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo, cont=cont),
+                        _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo, cont=cont),
+                    ))
 
     doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
     buf.seek(0)
