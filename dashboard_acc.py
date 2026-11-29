@@ -117,7 +117,11 @@ def formatear_tabla_tabular(df: pd.DataFrame, cols_jerarquia: list[str]) -> pd.D
     if not cols_validas:
         return df.copy()
 
-    df_ord = df.sort_values(by=cols_validas, kind="stable").reset_index(drop=True)
+    df_ord = df.sort_values(
+        by=cols_validas,
+        key=lambda s: s.astype(str).str.upper(),
+        kind="stable",
+    ).reset_index(drop=True)
     df_vis = df_ord.copy()
 
     for i, col in enumerate(cols_validas):
@@ -1400,7 +1404,11 @@ def exportar_reporte_ejecutivo_pdf(
             grp = grp.merge(conteos, on=col_grupo, how="left")
 
         grp["AVANCE (%)"] = (grp["CERRADOS"] / grp["TOTAL"].replace(0, 1) * 100).round(1)
-        grp = grp.sort_values(by="TOTAL", ascending=False)
+        grp = grp.sort_values(
+            by=col_grupo,
+            key=lambda s: s.astype(str).str.upper(),
+            kind="stable",
+        )
 
         tot_c = int(grp["CERRADOS"].sum())
         tot_a = int(grp["ANULADOS"].sum())
@@ -1477,7 +1485,11 @@ def exportar_reporte_ejecutivo_pdf(
                 ["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]
             ]
             .sum()
-            .sort_values(by=["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"], kind="stable")
+            .sort_values(
+                by=["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"],
+                key=lambda s: s.astype(str).str.upper(),
+                kind="stable",
+            )
             .reset_index(drop=True)
         )
         grp["AVANCE (%)"] = (grp["CERRADOS"] / grp["TOTAL"].replace(0, 1) * 100).round(1)
@@ -1616,7 +1628,10 @@ def exportar_reporte_ejecutivo_pdf(
     fecha_gen = metadata.get("fecha", "")
     corte_gen = metadata.get("corte", "")
 
-    alcances_ordenados = sorted(df_glob["ALCANCE"].dropna().unique().tolist())
+    alcances_ordenados = sorted(
+        df_glob["ALCANCE"].dropna().unique().tolist(),
+        key=lambda x: str(x).upper(),
+    )
     mapa_paletas_alc = {
         alc: PALETAS_ALCANCE[i % len(PALETAS_ALCANCE)]
         for i, alc in enumerate(alcances_ordenados)
@@ -1676,7 +1691,7 @@ def exportar_reporte_ejecutivo_pdf(
             paleta,
         ))
 
-        for proy in sorted(df_a["PROYECTO"].dropna().unique().tolist()):
+        for proy in sorted(df_a["PROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
             df_p = _filtrar_df(df_a, proy=proy)
             n_tip_p = int(df_p["TIPO DE OBRA"].nunique())
             n_con_p = int(df_p.groupby(["TIPO DE OBRA", "CONTRATO"]).ngroups)
@@ -1700,7 +1715,7 @@ def exportar_reporte_ejecutivo_pdf(
                 paleta,
             ))
 
-            for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist()):
+            for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                 df_to = _filtrar_df(df_p, tipo=tipo)
                 n_con_t = int(df_to["CONTRATO"].nunique())
 
@@ -1723,7 +1738,7 @@ def exportar_reporte_ejecutivo_pdf(
                     paleta,
                 ))
 
-                for cont in sorted(df_to["CONTRATO"].dropna().unique().tolist()):
+                for cont in sorted(df_to["CONTRATO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                     df_ct = _filtrar_df(df_to, cont=cont)
                     n_carp_c = int(df_ct["CARPETA"].nunique())
 
@@ -2477,23 +2492,23 @@ elif modo_vista == "🌐 Reporte Global":
         st.markdown("#### 🔍 Filtros del Reporte Global")
         fg1, fg2, fg3, fg4, fg5 = st.columns(5)
 
-        alc_opts = sorted(df_glob_base["ALCANCE"].dropna().unique().tolist())
+        alc_opts = sorted(df_glob_base["ALCANCE"].dropna().unique().tolist(), key=lambda x: str(x).upper())
         f_alc = fg1.multiselect("Alcance", alc_opts, default=[], placeholder="Todos", key="glob_f_alc")
         df_tmp = df_glob_base[df_glob_base["ALCANCE"].isin(f_alc)] if f_alc else df_glob_base
 
-        proy_opts = sorted(df_tmp["PROYECTO"].dropna().unique().tolist())
+        proy_opts = sorted(df_tmp["PROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper())
         f_proy = fg2.multiselect("Proyecto", proy_opts, default=[], placeholder="Todos", key="glob_f_proy")
         df_tmp = df_tmp[df_tmp["PROYECTO"].isin(f_proy)] if f_proy else df_tmp
 
-        tipo_opts = sorted(df_tmp["TIPO DE OBRA"].dropna().unique().tolist())
+        tipo_opts = sorted(df_tmp["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper())
         f_tipo = fg3.multiselect("Tipo de Obra", tipo_opts, default=[], placeholder="Todos", key="glob_f_tipo")
         df_tmp = df_tmp[df_tmp["TIPO DE OBRA"].isin(f_tipo)] if f_tipo else df_tmp
 
-        cont_opts = sorted(df_tmp["CONTRATO"].dropna().unique().tolist())
+        cont_opts = sorted(df_tmp["CONTRATO"].dropna().unique().tolist(), key=lambda x: str(x).upper())
         f_cont = fg4.multiselect("Contrato", cont_opts, default=[], placeholder="Todos", key="glob_f_cont")
         df_tmp = df_tmp[df_tmp["CONTRATO"].isin(f_cont)] if f_cont else df_tmp
 
-        carp_opts = sorted(df_tmp["CARPETA"].dropna().unique().tolist())
+        carp_opts = sorted(df_tmp["CARPETA"].dropna().unique().tolist(), key=lambda x: str(x).upper())
         f_carp = fg5.multiselect("Carpeta", carp_opts, default=[], placeholder="Todas", key="glob_f_carp")
         df_glob = df_tmp[df_tmp["CARPETA"].isin(f_carp)].copy() if f_carp else df_tmp.copy()
 
