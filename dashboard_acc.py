@@ -1717,26 +1717,76 @@ def exportar_reporte_ejecutivo_pdf(
 
             for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                 df_to = _filtrar_df(df_p, tipo=tipo)
-                n_con_t = int(df_to["CONTRATO"].nunique())
+                contratos_tipo = sorted(
+                    df_to["CONTRATO"].dropna().unique().tolist(),
+                    key=lambda x: str(x).upper(),
+                )
+                n_con_t = len(contratos_tipo)
 
-                elements.append(PageBreak())
-                elements.append(_bloque_encabezado(
-                    f"TIPO DE OBRA  •  {alc}  >  {proy}",
-                    tipo,
-                    f"Contiene: {n_con_t} Contrato(s)  |  Corte: {corte_gen}",
-                    paleta,
-                ))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_kpis(df_to, paleta))
-                elements.append(Spacer(1, 8))
-                elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_sec_alc))
-                elements.append(_tabla_agrupada(df_to, "CONTRATO", paleta, col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
-                elements.append(Spacer(1, 10))
-                elements.append(_bloque_pendiente_y_estado(
-                    _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo),
-                    _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo),
-                    paleta,
-                ))
+                if n_con_t == 1:
+                    cont_unico = contratos_tipo[0]
+                    n_carp_u = int(df_to["CARPETA"].nunique())
+
+                    elements.append(PageBreak())
+                    elements.append(_bloque_encabezado(
+                        f"TIPO DE OBRA  •  {alc}  >  {proy}",
+                        f"{tipo}  —  {cont_unico}",
+                        f"Contrato único  |  Contiene: {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
+                        paleta,
+                    ))
+                    elements.append(Spacer(1, 8))
+                    elements.append(_bloque_kpis(df_to, paleta))
+                    elements.append(Spacer(1, 8))
+                    elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
+                    elements.append(_tabla_agrupada(df_to, "CARPETA", paleta))
+                    elements.append(Spacer(1, 10))
+                    elements.append(_bloque_pendiente_y_estado(
+                        _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo),
+                        _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo),
+                        paleta,
+                    ))
+                else:
+                    elements.append(PageBreak())
+                    elements.append(_bloque_encabezado(
+                        f"TIPO DE OBRA  •  {alc}  >  {proy}",
+                        tipo,
+                        f"Contiene: {n_con_t} Contrato(s)  |  Corte: {corte_gen}",
+                        paleta,
+                    ))
+                    elements.append(Spacer(1, 8))
+                    elements.append(_bloque_kpis(df_to, paleta))
+                    elements.append(Spacer(1, 8))
+                    elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_sec_alc))
+                    elements.append(_tabla_agrupada(df_to, "CONTRATO", paleta, col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
+                    elements.append(Spacer(1, 10))
+                    elements.append(_bloque_pendiente_y_estado(
+                        _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo),
+                        _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo),
+                        paleta,
+                    ))
+
+                    for cont in contratos_tipo:
+                        df_ct = _filtrar_df(df_to, cont=cont)
+                        n_carp_c = int(df_ct["CARPETA"].nunique())
+
+                        elements.append(PageBreak())
+                        elements.append(_bloque_encabezado(
+                            f"DETALLE DE CONTRATO  •  {alc}  >  {proy}  >  {tipo}",
+                            cont,
+                            f"Contiene: {n_carp_c} Carpeta(s)  |  Corte: {corte_gen}",
+                            paleta,
+                        ))
+                        elements.append(Spacer(1, 8))
+                        elements.append(_bloque_kpis(df_ct, paleta))
+                        elements.append(Spacer(1, 8))
+                        elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
+                        elements.append(_tabla_agrupada(df_ct, "CARPETA", paleta))
+                        elements.append(Spacer(1, 10))
+                        elements.append(_bloque_pendiente_y_estado(
+                            _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo, cont=cont),
+                            _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo, cont=cont),
+                            paleta,
+                        ))
 
                 for cont in sorted(df_to["CONTRATO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                     df_ct = _filtrar_df(df_to, cont=cont)
