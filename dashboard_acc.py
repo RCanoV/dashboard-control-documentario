@@ -968,6 +968,8 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
         if col_pen_real:
             serie_p = df_t[col_pen_real].fillna("").astype(str).str.strip()
             serie_p = serie_p.replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
+            mask_anu = _obtener_mascara_anulados(df_t, col_pendiente)
+            serie_p = serie_p.mask(mask_anu, "ANULADO")
             df_p = serie_p.value_counts().reset_index()
             df_p.columns = ["RESPONSABLE", "CANTIDAD"]
             mapa_colores = {r: color_barra_responsable(r) for r in df_p["RESPONSABLE"]}
@@ -1660,7 +1662,6 @@ def exportar_reporte_ejecutivo_pdf(
     elements.append(Paragraph("DESGLOSE DE SUBPROYECTOS, TIPOS DE OBRA Y CONTRATOS", _st_seccion(PALETA_GLOBAL)))
     elements.append(_tabla_desglose_portada(df_glob, mapa_paletas_alc))
 
-    # ==========================================================
     # ==========================================================
     # 1. ALCANCE -> 2. SUBPROYECTO -> 3. TIPO DE OBRA -> 4. CONTRATO
     # (Colapsa automáticamente niveles con un solo elemento hijo)
@@ -2470,7 +2471,7 @@ elif modo_vista == "🗂️ Consolidado":
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
 
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_ejecutivo"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_ejecutivo_v2"
     if (
         "reporte_global_df" not in st.session_state
         or "reporte_global_estados_df" not in st.session_state
@@ -2549,6 +2550,8 @@ elif modo_vista == "🌐 Reporte Global":
                         .str.strip()
                         .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
                     )
+                    mask_anu = _obtener_mascara_anulados(df_full_u, cp)
+                    s_pen = s_pen.mask(mask_anu, "ANULADO")
                     for pen_nom, cnt in s_pen.value_counts().items():
                         filas_pendientes.append({
                             "ALCANCE": item_c["alcance"],
