@@ -3,12 +3,16 @@ import re
 import json
 import time
 import zipfile
+import threading
 import urllib.parse
 import smtplib
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from email.message import EmailMessage
+
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import pandas as pd
 import numpy as np
 
@@ -46,6 +50,28 @@ ORDEN_COLUMNAS_DASHBOARD = ["CODIGO", "REV", "DESCRIPCION", "FECHA", "ESTADO", "
 
 token_global = None
 tiempo_inicio_token = 0
+token_lock = threading.Lock()
+
+
+def _crear_sesion_http() -> requests.Session:
+    sesion = requests.Session()
+    reintentos = Retry(
+        total=5,
+        connect=5,
+        read=5,
+        status=5,
+        backoff_factor=1.5,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET", "POST", "DELETE"],
+        raise_on_status=False,
+    )
+    adaptador = HTTPAdapter(max_retries=reintentos, pool_connections=20, pool_maxsize=20)
+    sesion.mount("https://", adaptador)
+    sesion.mount("http://", adaptador)
+    return sesion
+
+
+SESION_HTTP = _crear_sesion_http()
 
 
 def corresponde_ejecutar_ahora(reporte: dict, ahora_peru: datetime, tolerancia_minutos: int = 120) -> bool:
@@ -624,69 +650,91 @@ def subir_pdf_a_github_release(ruta_pdf: str, fecha_archivo: str) -> str:
     tag = f"reportes-pdf-{fecha_archivo[:8]}"
     url_release = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
 
-    r = requests.get(url_release, headers=headers, timeout=20)
-    if r.status_code == 404:
-        r_create = requests.post(
-            f"https://api.github.com/repos/{repo}/releases",
-            headers=headers,
-            json={
-                "tag_name": tag,
-                "name": f"Reportes PDF {fecha_archivo[:8]}",
-                "body": "Archivos PDF generados automáticamente por Reportes Diarios ACC.",
-                "draft": False,
-                "prerelease": False,
-            },
-            timeout=20,
-        )
-        if r_create.status_code not in (200, 201):
-            print(f"⚠️ No se pudo crear release {tag}: {r_create.text}")
+    try:
+        r = SESION_HTTP.get(url_release, headers=headers, timeout=25)
+        if r.status_code == 404:
+            r_create = SESION_HTTP.post(
+                f"https://api.github.com/repos/{repo}/releases",
+                headers=headers,
+                json={
+                    "tag_name": tag,
+                    "name": f"Reportes PDF {fecha_archivo[:8]}",
+                    "body": "Archivos PDF generados automáticamente por Reportes Diarios ACC.",
+                    "draft": False,
+                    "prerelease": False,
+                },
+                timeout=25,
+            )
+            if r_create.status_code not in (200, 201):
+                print(f"⚠️ No se pudo crear release {tag}: {r_create.text}")
+                return ""
+            release_data = r_create.json()
+        elif r.status_code == 200:
+            release_data = r.json()
+        else:
+            print(f"⚠️ Error consultando release {tag}: {r.text}")
             return ""
-        release_data = r_create.json()
-    elif r.status_code == 200:
-        release_data = r.json()
-    else:
-        print(f"⚠️ Error consultando release {tag}: {r.text}")
+
+        upload_url = release_data.get("upload_url", "").split("{")[0]
+        nombre_archivo = os.path.basename(ruta_pdf)
+
+        for asset in release_data.get("assets", []):
+            if asset.get("name") == nombre_archivo:
+                SESION_HTTP.delete(asset["url"], headers=headers, timeout=25)
+
+        with open(ruta_pdf, "rb") as f:
+            r_up = SESION_HTTP.post(
+                f"{upload_url}?name={urllib.parse.quote(nombre_archivo)}",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/pdf",
+                },
+                data=f.read(),
+                timeout=90,
+            )
+
+        if r_up.status_code in (200, 201):
+            enlace = r_up.json().get("browser_download_url", "")
+            print(f"🔗 PDF subido correctamente. Enlace de descarga: {enlace}")
+            return enlace
+
+        print(f"⚠️ Error al subir PDF a release: {r_up.text}")
         return ""
-
-    upload_url = release_data.get("upload_url", "").split("{")[0]
-    nombre_archivo = os.path.basename(ruta_pdf)
-
-    for asset in release_data.get("assets", []):
-        if asset.get("name") == nombre_archivo:
-            requests.delete(asset["url"], headers=headers, timeout=20)
-
-    with open(ruta_pdf, "rb") as f:
-        r_up = requests.post(
-            f"{upload_url}?name={urllib.parse.quote(nombre_archivo)}",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/pdf",
-            },
-            data=f.read(),
-            timeout=60,
-        )
-
-    if r_up.status_code in (200, 201):
-        enlace = r_up.json().get("browser_download_url", "")
-        print(f"🔗 PDF subido correctamente. Enlace de descarga: {enlace}")
-        return enlace
-
-    print(f"⚠️ Error al subir PDF a release: {r_up.text}")
-    return ""
+    except requests.exceptions.RequestException as e:
+        print(f"⚠️ Error de red subiendo PDF a GitHub Release: {e}")
+        return ""
 
 
 def obtener_token(scope="data:read"):
     url = "https://developer.api.autodesk.com/authentication/v2/token"
     headers = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
-    r = requests.post(url, headers=headers, data={"grant_type": "client_credentials", "scope": scope}, auth=(CLIENT_ID, CLIENT_SECRET))
-    return r.json().get("access_token") if r.status_code == 200 else None
+    for intento in range(4):
+        try:
+            r = SESION_HTTP.post(
+                url,
+                headers=headers,
+                data={"grant_type": "client_credentials", "scope": scope},
+                auth=(CLIENT_ID, CLIENT_SECRET),
+                timeout=30,
+            )
+            if r.status_code == 200:
+                return r.json().get("access_token")
+            time.sleep(2 * (intento + 1))
+        except requests.exceptions.RequestException as e:
+            print(f"⚠️ Reintento {intento + 1}/4 obteniendo token ACC: {e}")
+            time.sleep(2 * (intento + 1))
+    return None
 
 
 def asegurar_token():
     global token_global, tiempo_inicio_token
     if not token_global or (time.time() - tiempo_inicio_token > 3000):
-        token_global = obtener_token("data:read")
-        tiempo_inicio_token = time.time()
+        with token_lock:
+            if not token_global or (time.time() - tiempo_inicio_token > 3000):
+                nuevo_token = obtener_token("data:read")
+                if nuevo_token:
+                    token_global = nuevo_token
+                    tiempo_inicio_token = time.time()
 
 
 def deconstruir_diccionario(datos, prefijo, resultado):
@@ -712,24 +760,33 @@ def deconstruir_diccionario(datos, prefijo, resultado):
 
 
 def obtener_tip_version_metadata(project_id, item_id):
-    asegurar_token()
     clean_item_id = item_id.split("?version=")[0]
     url = f"https://developer.api.autodesk.com/data/v1/projects/{project_id}/items/{urllib.parse.quote(clean_item_id, safe='')}/tip"
-    headers = {"Authorization": f"Bearer {token_global}", "Content-Type": "application/json", "x-ads-region": "US"}
-    while True:
-        headers["x-ads-region"] = "US"
-        r = requests.get(url, headers=headers)
-        if r.status_code == 429:
-            time.sleep(2)
-            continue
-        elif r.status_code != 200:
-            headers["x-ads-region"] = "EMEA"
-            r = requests.get(url, headers=headers)
-            if r.status_code == 429:
-                time.sleep(2)
-                continue
-        break
-    return r.json().get("data", {}) if r.status_code == 200 else {}
+
+    for intento in range(5):
+        asegurar_token()
+        for region in ("US", "EMEA"):
+            headers = {
+                "Authorization": f"Bearer {token_global}",
+                "Content-Type": "application/json",
+                "x-ads-region": region,
+            }
+            try:
+                r = SESION_HTTP.get(url, headers=headers, timeout=30)
+                if r.status_code == 200:
+                    return r.json().get("data", {})
+                if r.status_code == 429:
+                    espera = int(r.headers.get("Retry-After", 2 * (intento + 1)))
+                    time.sleep(espera)
+                    break
+            except requests.exceptions.RequestException as e:
+                print(f"⚠️ Reintento {intento + 1}/5 (SSL/red) en tip de {clean_item_id}: {e}")
+                time.sleep(2 * (intento + 1))
+                break
+        else:
+            # Si ni US ni EMEA devolvieron 200 ni 429 ni error de red, no insistir
+            return {}
+    return {}
 
 
 def procesar_archivo_pdf(item, project_id, ruta_actual, name, campos_personalizados):
@@ -746,19 +803,32 @@ def procesar_archivo_pdf(item, project_id, ruta_actual, name, campos_personaliza
     if vid:
         vid_encoded = urllib.parse.quote(vid, safe="")
         url_attr = f"https://developer.api.autodesk.com/bim360/docs/v1/projects/{project_id.replace('b.', '')}/versions/{vid_encoded}/custom-attributes"
-        while True:
+        res_attr = None
+        for intento in range(5):
             asegurar_token()
-            res_attr = requests.get(url_attr, headers={"Authorization": f"Bearer {token_global}", "Content-Type": "application/json"})
-            if res_attr.status_code == 429:
-                time.sleep(2)
-                continue
-            break
-        if res_attr.status_code == 200:
+            try:
+                r = SESION_HTTP.get(
+                    url_attr,
+                    headers={"Authorization": f"Bearer {token_global}", "Content-Type": "application/json"},
+                    timeout=30,
+                )
+                if r.status_code == 429:
+                    espera = int(r.headers.get("Retry-After", 2 * (intento + 1)))
+                    time.sleep(espera)
+                    continue
+                res_attr = r
+                break
+            except requests.exceptions.RequestException as e:
+                print(f"⚠️ Reintento {intento + 1}/5 (SSL/red) en atributos de {name}: {e}")
+                time.sleep(2 * (intento + 1))
+
+        if res_attr is not None and res_attr.status_code == 200:
             campos_objetivo = set(campos_personalizados.keys())
             for attr in res_attr.json():
                 attr_id = str(attr.get("id"))
                 if attr_id in campos_objetivo:
-                    registro_plano[f"CAMPO_CUSTOM_{attr_id}"] = str(attr.get("value", "")).strip()
+                    val_attr = attr.get("value")
+                    registro_plano[f"CAMPO_CUSTOM_{attr_id}"] = "" if val_attr is None else str(val_attr).strip()
     return registro_plano
 
 
@@ -769,17 +839,33 @@ def escanear_recursivo(project_id, folder_id, lista_datos, longitud_maxima, ids_
     url_api = f"https://developer.api.autodesk.com/data/v1/projects/{project_id}/folders/{encoded_fid}/contents"
 
     while url_api:
-        asegurar_token()
-        headers = {"Authorization": f"Bearer {token_global}", "x-ads-region": "US"}
-        res = requests.get(url_api, headers=headers)
-        if res.status_code == 429:
-            time.sleep(5)
-            continue
-        elif res.status_code != 200:
-            headers["x-ads-region"] = "EMEA"
-            res = requests.get(url_api, headers=headers)
-            if res.status_code != 200:
+        res = None
+        for intento in range(5):
+            asegurar_token()
+            for region in ("US", "EMEA"):
+                headers = {"Authorization": f"Bearer {token_global}", "x-ads-region": region}
+                try:
+                    r = SESION_HTTP.get(url_api, headers=headers, timeout=30)
+                    if r.status_code == 200:
+                        res = r
+                        break
+                    if r.status_code == 429:
+                        espera = int(r.headers.get("Retry-After", 4 * (intento + 1)))
+                        time.sleep(espera)
+                        res = None
+                        break
+                    res = r
+                except requests.exceptions.RequestException as e:
+                    print(f"⚠️ Reintento {intento + 1}/5 (SSL/red) listando '{ruta_actual}': {e}")
+                    time.sleep(2 * (intento + 1))
+                    res = None
+                    break
+            if res is not None and res.status_code == 200:
                 break
+
+        if res is None or res.status_code != 200:
+            print(f"⚠️ No se pudo leer carpeta '{ruta_actual}', se continúa con el resto.")
+            break
 
         data = res.json()
         items_pdf = []
@@ -796,12 +882,15 @@ def escanear_recursivo(project_id, folder_id, lista_datos, longitud_maxima, ids_
                 items_pdf.append((item, name))
 
         if items_pdf:
-            with ThreadPoolExecutor(max_workers=5) as executor:
+            with ThreadPoolExecutor(max_workers=4) as executor:
                 futures = [executor.submit(procesar_archivo_pdf, i[0], project_id, ruta_actual, i[1], campos_personalizados) for i in items_pdf]
                 for future in as_completed(futures):
-                    res_item = future.result()
-                    if res_item:
-                        lista_datos.append(res_item)
+                    try:
+                        res_item = future.result()
+                        if res_item:
+                            lista_datos.append(res_item)
+                    except Exception as e_item:
+                        print(f"⚠️ Error procesando archivo en '{ruta_actual}': {e_item}")
 
         enlaces = data.get("links", {})
         url_api = enlaces["next"].get("href") if "next" in enlaces else None
@@ -1068,140 +1157,141 @@ def main():
             continue
 
         print(f"🚀 Procesando reporte en Nube: {nombre_rep}...")
-        hojas_info = []
-        hojas_usadas = set()
-        total_registros = 0
-
-        for obj in cfg.get("carpetas_seleccionadas", []):
-            project_id, fid = extraer_project_y_folder_id(obj.get("url", ""))
-            if not project_id or not fid:
-                continue
-
-            excluidas_ids = {extraer_project_y_folder_id(u)[1] for u in obj.get("urls_excluidas", []) if u}
-            config_sub = obj.get("config_sub", {})
-            campos_pers = config_sub.get("campos_personalizados", {})
-            id_fecha = str(config_sub.get("id_campo_fecha", ""))
-            id_pendiente = str(config_sub.get("id_campo_pendiente", ""))
-            col_pendiente = campos_pers.get(id_pendiente, "PENDIENTE POR")
-            longitud_max = int(obj.get("longitud_maxima", 10))
-
-            datos_carpeta = []
-            escanear_recursivo(project_id, fid, datos_carpeta, longitud_max, excluidas_ids, campos_pers, obj.get("carpeta", "Raíz"))
-            if not datos_carpeta:
-                continue
-
-            df_completo = pd.DataFrame(datos_carpeta)
-            if "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION" not in df_completo.columns:
-                df_completo["ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION"] = ""
-
-            for campo_id in campos_pers.keys():
-                col_c = f"CAMPO_CUSTOM_{campo_id}"
-                if col_c not in df_completo.columns:
-                    df_completo[col_c] = pd.NaT if campo_id == id_fecha else ""
-
-            col_fecha_raw = f"CAMPO_CUSTOM_{id_fecha}"
-            if col_fecha_raw in df_completo.columns:
-                fechas_conv = pd.to_datetime(df_completo[col_fecha_raw], errors="coerce")
-                if fechas_conv.dt.tz is not None:
-                    fechas_conv = fechas_conv.dt.tz_localize(None)
-                df_completo["DIAS"] = (fecha_hoy_ts - fechas_conv).dt.days
-                df_completo[col_fecha_raw] = fechas_conv.dt.strftime("%d/%m/%Y").fillna("")
-                df_completo["DIAS"] = df_completo["DIAS"].fillna("")
-            else:
-                df_completo["DIAS"] = ""
-
-            renombres = {"NOMBRE_DEL_ARCHIVO": "CODIGO", "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION": "DESCRIPCION"}
-            for cid, nombre_col in campos_pers.items():
-                renombres[f"CAMPO_CUSTOM_{cid}"] = nombre_col
-            df = df_completo.rename(columns=renombres)
-
-            if col_pendiente in df.columns:
-                df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
-
-            df["ALCANCE"] = obj.get("alcance", "")
-            df["SUBPROYECTO"] = obj.get("subproyecto", "")
-            df["TIPO_OBRA"] = obj.get("tipo_obra", "")
-            df["CONTRATO"] = obj.get("contrato", "")
-            df["CARPETA"] = obj.get("carpeta", "")
-
-            if bd_disponible():
-                try:
-                    guardar_documentos_bd(
-                        df_todo=df,
-                        periodo_corte=periodo_corte,
-                        alcance=obj.get("alcance", ""),
-                        subproyecto=obj.get("subproyecto", ""),
-                        tipo_obra=obj.get("tipo_obra", ""),
-                        contrato=obj.get("contrato", ""),
-                        carpeta=obj.get("carpeta", "")
-                    )
-                except Exception as e_bd:
-                    print(f"⚠️ No se pudo guardar carpeta en BD: {e_bd}")
-
-            df = aplicar_condiciones_filtro(df, cfg.get("condiciones_filtro", []))
-            if df.empty:
-                continue
-
-            cols_usuario = cfg.get("columnas_excel", [])
-            if cols_usuario:
-                cols_mapeadas = ["DIAS" if c == "DIAS_TRANSCURRIDOS" else c for c in cols_usuario]
-                cols_finales = [c for c in cols_mapeadas if c in df.columns]
-            else:
-                cols_finales = [c for c in ORDEN_COLUMNAS_DASHBOARD if c in df.columns]
-
-            df_export = df[cols_finales].copy()
-            total_registros += len(df_export)
-
-            etiqueta_hoja = f"{obj.get('contrato', '')}_{obj.get('carpeta', '')}"
-            hojas_info.append({
-                "hoja": limpiar_nombre_hoja(etiqueta_hoja, hojas_usadas),
-                "titulo": f"Detalle de Documentos: {obj.get('carpeta', '')}",
-                "df": df_export,
-                "df_full": df,
-                "col_pendiente": col_pendiente,
-                "metadatos": {
-                    "fecha": fecha_hora_str,
-                    "alcance": obj.get("alcance", ""),
-                    "subproyecto": obj.get("subproyecto", ""),
-                    "tipo_obra": obj.get("tipo_obra", ""),
-                    "contrato": obj.get("contrato", ""),
-                    "carpeta": obj.get("carpeta", ""),
-                }
-            })
-
-        if not hojas_info:
-            print(f"ℹ️ Sin resultados que cumplan los filtros para '{nombre_rep}'.")
-            continue
-
-        df_resumen, roles_cols, kpis = construir_resumen_ejecutivo(hojas_info)
-        incluir_est = bool(cfg.get("incluir_resumen_estado", True))
-        df_resumen_estado = construir_resumen_por_estado(hojas_info) if incluir_est else None
-
-        base_archivo = re.sub(r'[^\w\-]', '_', nombre_rep)
-        ruta_grafico = f"grafico_{base_archivo}.png"
-        generar_grafico_resumen(df_resumen, roles_cols, ruta_grafico)
-
-        ruta_excel = f"{base_archivo}_{fecha_archivo}.xlsx"
-        ruta_pdf = f"{base_archivo}_{fecha_archivo}.pdf"
-
-        exportar_hojas_a_excel(hojas_info, ruta_excel, RUTA_LOGO, nombre_rep, fecha_hora_str, df_resumen, kpis, ruta_grafico, df_resumen_estado=df_resumen_estado)
-        exportar_hojas_a_pdf(hojas_info, ruta_pdf, RUTA_LOGO, nombre_rep, fecha_hora_str, df_resumen, kpis, ruta_grafico, df_resumen_estado=df_resumen_estado)
-
-        tam_excel = os.path.getsize(ruta_excel) if os.path.exists(ruta_excel) else 0
-        tam_pdf = os.path.getsize(ruta_pdf) if os.path.exists(ruta_pdf) else 0
-        url_pdf_descarga = ""
-        if (tam_excel + tam_pdf) > (14 * 1024 * 1024):
-            url_pdf_descarga = subir_pdf_a_github_release(ruta_pdf, fecha_archivo)
-
-        variables = {
-            "nombre_reporte": nombre_rep, "fecha": fecha_str, "total_registros": total_registros,
-            "REPORTE": nombre_rep, "FECHA": fecha_str, "TOTAL": total_registros,
-            "url_pdf": url_pdf_descarga
-        }
         try:
+            hojas_info = []
+            hojas_usadas = set()
+            total_registros = 0
+
+            for obj in cfg.get("carpetas_seleccionadas", []):
+                project_id, fid = extraer_project_y_folder_id(obj.get("url", ""))
+                if not project_id or not fid:
+                    continue
+
+                excluidas_ids = {extraer_project_y_folder_id(u)[1] for u in obj.get("urls_excluidas", []) if u}
+                config_sub = obj.get("config_sub", {})
+                campos_pers = config_sub.get("campos_personalizados", {})
+                id_fecha = str(config_sub.get("id_campo_fecha", ""))
+                id_pendiente = str(config_sub.get("id_campo_pendiente", ""))
+                col_pendiente = campos_pers.get(id_pendiente, "PENDIENTE POR")
+                longitud_max = int(obj.get("longitud_maxima", 10))
+
+                datos_carpeta = []
+                escanear_recursivo(project_id, fid, datos_carpeta, longitud_max, excluidas_ids, campos_pers, obj.get("carpeta", "Raíz"))
+                if not datos_carpeta:
+                    continue
+
+                df_completo = pd.DataFrame(datos_carpeta)
+                if "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION" not in df_completo.columns:
+                    df_completo["ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION"] = ""
+
+                for campo_id in campos_pers.keys():
+                    col_c = f"CAMPO_CUSTOM_{campo_id}"
+                    if col_c not in df_completo.columns:
+                        df_completo[col_c] = pd.NaT if campo_id == id_fecha else ""
+
+                col_fecha_raw = f"CAMPO_CUSTOM_{id_fecha}"
+                if col_fecha_raw in df_completo.columns:
+                    fechas_conv = pd.to_datetime(df_completo[col_fecha_raw], errors="coerce")
+                    if fechas_conv.dt.tz is not None:
+                        fechas_conv = fechas_conv.dt.tz_localize(None)
+                    df_completo["DIAS"] = (fecha_hoy_ts - fechas_conv).dt.days
+                    df_completo[col_fecha_raw] = fechas_conv.dt.strftime("%d/%m/%Y").fillna("")
+                    df_completo["DIAS"] = df_completo["DIAS"].fillna("")
+                else:
+                    df_completo["DIAS"] = ""
+
+                renombres = {"NOMBRE_DEL_ARCHIVO": "CODIGO", "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION": "DESCRIPCION"}
+                for cid, nombre_col in campos_pers.items():
+                    renombres[f"CAMPO_CUSTOM_{cid}"] = nombre_col
+                df = df_completo.rename(columns=renombres)
+
+                if col_pendiente in df.columns:
+                    df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
+
+                df["ALCANCE"] = obj.get("alcance", "")
+                df["SUBPROYECTO"] = obj.get("subproyecto", "")
+                df["TIPO_OBRA"] = obj.get("tipo_obra", "")
+                df["CONTRATO"] = obj.get("contrato", "")
+                df["CARPETA"] = obj.get("carpeta", "")
+
+                if bd_disponible():
+                    try:
+                        guardar_documentos_bd(
+                            df_todo=df,
+                            periodo_corte=periodo_corte,
+                            alcance=obj.get("alcance", ""),
+                            subproyecto=obj.get("subproyecto", ""),
+                            tipo_obra=obj.get("tipo_obra", ""),
+                            contrato=obj.get("contrato", ""),
+                            carpeta=obj.get("carpeta", "")
+                        )
+                    except Exception as e_bd:
+                        print(f"⚠️ No se pudo guardar carpeta en BD: {e_bd}")
+
+                df = aplicar_condiciones_filtro(df, cfg.get("condiciones_filtro", []))
+                if df.empty:
+                    continue
+
+                cols_usuario = cfg.get("columnas_excel", [])
+                if cols_usuario:
+                    cols_mapeadas = ["DIAS" if c == "DIAS_TRANSCURRIDOS" else c for c in cols_usuario]
+                    cols_finales = [c for c in cols_mapeadas if c in df.columns]
+                else:
+                    cols_finales = [c for c in ORDEN_COLUMNAS_DASHBOARD if c in df.columns]
+
+                df_export = df[cols_finales].copy()
+                total_registros += len(df_export)
+
+                etiqueta_hoja = f"{obj.get('contrato', '')}_{obj.get('carpeta', '')}"
+                hojas_info.append({
+                    "hoja": limpiar_nombre_hoja(etiqueta_hoja, hojas_usadas),
+                    "titulo": f"Detalle de Documentos: {obj.get('carpeta', '')}",
+                    "df": df_export,
+                    "df_full": df,
+                    "col_pendiente": col_pendiente,
+                    "metadatos": {
+                        "fecha": fecha_hora_str,
+                        "alcance": obj.get("alcance", ""),
+                        "subproyecto": obj.get("subproyecto", ""),
+                        "tipo_obra": obj.get("tipo_obra", ""),
+                        "contrato": obj.get("contrato", ""),
+                        "carpeta": obj.get("carpeta", ""),
+                    }
+                })
+
+            if not hojas_info:
+                print(f"ℹ️ Sin resultados que cumplan los filtros para '{nombre_rep}'.")
+                continue
+
+            df_resumen, roles_cols, kpis = construir_resumen_ejecutivo(hojas_info)
+            incluir_est = bool(cfg.get("incluir_resumen_estado", True))
+            df_resumen_estado = construir_resumen_por_estado(hojas_info) if incluir_est else None
+
+            base_archivo = re.sub(r'[^\w\-]', '_', nombre_rep)
+            ruta_grafico = f"grafico_{base_archivo}.png"
+            generar_grafico_resumen(df_resumen, roles_cols, ruta_grafico)
+
+            ruta_excel = f"{base_archivo}_{fecha_archivo}.xlsx"
+            ruta_pdf = f"{base_archivo}_{fecha_archivo}.pdf"
+
+            exportar_hojas_a_excel(hojas_info, ruta_excel, RUTA_LOGO, nombre_rep, fecha_hora_str, df_resumen, kpis, ruta_grafico, df_resumen_estado=df_resumen_estado)
+            exportar_hojas_a_pdf(hojas_info, ruta_pdf, RUTA_LOGO, nombre_rep, fecha_hora_str, df_resumen, kpis, ruta_grafico, df_resumen_estado=df_resumen_estado)
+
+            tam_excel = os.path.getsize(ruta_excel) if os.path.exists(ruta_excel) else 0
+            tam_pdf = os.path.getsize(ruta_pdf) if os.path.exists(ruta_pdf) else 0
+            url_pdf_descarga = ""
+            if (tam_excel + tam_pdf) > (14 * 1024 * 1024):
+                url_pdf_descarga = subir_pdf_a_github_release(ruta_pdf, fecha_archivo)
+
+            variables = {
+                "nombre_reporte": nombre_rep, "fecha": fecha_str, "total_registros": total_registros,
+                "REPORTE": nombre_rep, "FECHA": fecha_str, "TOTAL": total_registros,
+                "url_pdf": url_pdf_descarga
+            }
             enviar_correo(cfg, ruta_excel, ruta_pdf, variables, df_resumen, kpis, ruta_grafico, url_pdf_descarga=url_pdf_descarga, df_resumen_estado=df_resumen_estado)
         except Exception as e:
-            print(f"❌ Error enviando correo de '{nombre_rep}': {e}")
+            print(f"❌ Error procesando o enviando el reporte '{nombre_rep}': {e}")
+            continue
 
 
 if __name__ == "__main__":
