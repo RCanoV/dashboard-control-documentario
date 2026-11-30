@@ -7,7 +7,6 @@ import threading
 import urllib.parse
 import smtplib
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from email.message import EmailMessage
 
 import requests
@@ -31,10 +30,11 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.platypus import Image as RLImage
 
 try:
-    from modulo_bd import bd_disponible, guardar_documentos_bd
+    from modulo_bd import bd_disponible, guardar_documentos_bd, cargar_documentos_bd
 except Exception:
     bd_disponible = lambda: False
     guardar_documentos_bd = lambda *args, **kwargs: 0
+    cargar_documentos_bd = lambda *args, **kwargs: pd.DataFrame()
 
 CLIENT_ID = os.environ["CLIENT_ID"]
 CLIENT_SECRET = os.environ["CLIENT_SECRET"]
@@ -114,6 +114,8 @@ def aplicar_condiciones_filtro(df: pd.DataFrame, condiciones: list) -> pd.DataFr
 
         if campo == "DIAS_TRANSCURRIDOS" and "DIAS_TRANSCURRIDOS" not in df.columns and "DIAS" in df.columns:
             campo = "DIAS"
+        if campo not in df.columns and str(campo).upper() in df.columns:
+            campo = str(campo).upper()
         if campo not in df.columns:
             continue
 
@@ -759,77 +761,51 @@ def deconstruir_diccionario(datos, prefijo, resultado):
         resultado[prefijo] = datos
 
 
-def obtener_tip_version_metadata(project_id, item_id):
-    clean_item_id = item_id.split("?version=")[0]
-    url = f"https://developer.api.autodesk.com/data/v1/projects/{project_id}/items/{urllib.parse.quote(clean_item_id, safe='')}/tip"
+def obtener_atributos_en_lote_acc(project_id: str, version_ids: list, campos_personalizados: dict) -> dict:
+    """Consulta customAttributes en lotes de 50 versiones (rápido y sin HTTP 429/SSL)."""
+    mapa_attrs = {}
+    if not project_id or not version_ids or not campos_personalizados:
+        return mapa_attrs
 
-    for intento in range(5):
-        asegurar_token()
-        for region in ("US", "EMEA"):
+    proj_sin_b = project_id.replace("b.", "")
+    url_batch = f"https://developer.api.autodesk.com/bim360/docs/v1/projects/{proj_sin_b}/versions:batch-get"
+    campos_objetivo = set(str(k) for k in campos_personalizados.keys())
+
+    for i in range(0, len(version_ids), 50):
+        lote = version_ids[i : i + 50]
+        for intento in range(5):
+            asegurar_token()
             headers = {
                 "Authorization": f"Bearer {token_global}",
                 "Content-Type": "application/json",
-                "x-ads-region": region,
             }
             try:
-                r = SESION_HTTP.get(url, headers=headers, timeout=30)
-                if r.status_code == 200:
-                    return r.json().get("data", {})
+                r = SESION_HTTP.post(url_batch, headers=headers, json={"urns": lote}, timeout=45)
                 if r.status_code == 429:
-                    espera = int(r.headers.get("Retry-After", 2 * (intento + 1)))
-                    time.sleep(espera)
-                    break
-            except requests.exceptions.RequestException as e:
-                print(f"⚠️ Reintento {intento + 1}/5 (SSL/red) en tip de {clean_item_id}: {e}")
-                time.sleep(2 * (intento + 1))
-                break
-        else:
-            # Si ni US ni EMEA devolvieron 200 ni 429 ni error de red, no insistir
-            return {}
-    return {}
-
-
-def procesar_archivo_pdf(item, project_id, ruta_actual, name, campos_personalizados):
-    asegurar_token()
-    item_id = item.get("id", "")
-    registro_plano = {"NOMBRE_DEL_ARCHIVO": name, "RUTA_EN_AUTODESK": ruta_actual, "ITEM_ID": item_id}
-    deconstruir_diccionario(item, "ITEM", registro_plano)
-
-    tip_version = obtener_tip_version_metadata(project_id, item_id)
-    if tip_version:
-        deconstruir_diccionario(tip_version, "VERSION", registro_plano)
-
-    vid = item.get("relationships", {}).get("tip", {}).get("data", {}).get("id", "")
-    if vid:
-        vid_encoded = urllib.parse.quote(vid, safe="")
-        url_attr = f"https://developer.api.autodesk.com/bim360/docs/v1/projects/{project_id.replace('b.', '')}/versions/{vid_encoded}/custom-attributes"
-        res_attr = None
-        for intento in range(5):
-            asegurar_token()
-            try:
-                r = SESION_HTTP.get(
-                    url_attr,
-                    headers={"Authorization": f"Bearer {token_global}", "Content-Type": "application/json"},
-                    timeout=30,
-                )
-                if r.status_code == 429:
-                    espera = int(r.headers.get("Retry-After", 2 * (intento + 1)))
+                    espera = int(r.headers.get("Retry-After", 3 * (intento + 1)))
                     time.sleep(espera)
                     continue
-                res_attr = r
+                if r.status_code == 200:
+                    for res_v in r.json().get("results", []):
+                        vid = str(res_v.get("urn", "")).strip()
+                        vals = {}
+                        for attr in res_v.get("customAttributes", []) or []:
+                            aid = str(attr.get("id", ""))
+                            if aid in campos_objetivo:
+                                val = attr.get("value")
+                                vals[f"CAMPO_CUSTOM_{aid}"] = "" if val is None else str(val).strip()
+                        if vid:
+                            mapa_attrs[vid] = vals
+                    break
+                if r.status_code in (500, 502, 503, 504):
+                    time.sleep(2 * (intento + 1))
+                    continue
                 break
             except requests.exceptions.RequestException as e:
-                print(f"⚠️ Reintento {intento + 1}/5 (SSL/red) en atributos de {name}: {e}")
+                print(f"⚠️ Reintento {intento + 1}/5 (SSL/red) en batch-get: {e}")
                 time.sleep(2 * (intento + 1))
 
-        if res_attr is not None and res_attr.status_code == 200:
-            campos_objetivo = set(campos_personalizados.keys())
-            for attr in res_attr.json():
-                attr_id = str(attr.get("id"))
-                if attr_id in campos_objetivo:
-                    val_attr = attr.get("value")
-                    registro_plano[f"CAMPO_CUSTOM_{attr_id}"] = "" if val_attr is None else str(val_attr).strip()
-    return registro_plano
+    return mapa_attrs
 
 
 def escanear_recursivo(project_id, folder_id, lista_datos, longitud_maxima, ids_excluidos, campos_personalizados, ruta_actual="Raíz"):
@@ -882,15 +858,34 @@ def escanear_recursivo(project_id, folder_id, lista_datos, longitud_maxima, ids_
                 items_pdf.append((item, name))
 
         if items_pdf:
-            with ThreadPoolExecutor(max_workers=4) as executor:
-                futures = [executor.submit(procesar_archivo_pdf, i[0], project_id, ruta_actual, i[1], campos_personalizados) for i in items_pdf]
-                for future in as_completed(futures):
-                    try:
-                        res_item = future.result()
-                        if res_item:
-                            lista_datos.append(res_item)
-                    except Exception as e_item:
-                        print(f"⚠️ Error procesando archivo en '{ruta_actual}': {e_item}")
+            vids_lote = []
+            registros_lote = []
+            for it, nom in items_pdf:
+                item_id = str(it.get("id", "")).strip()
+                url_webview = (
+                    it.get("links", {}).get("webView", {}).get("href", "")
+                    if isinstance(it.get("links"), dict)
+                    else ""
+                )
+                vid = it.get("relationships", {}).get("tip", {}).get("data", {}).get("id", "")
+                reg = {
+                    "NOMBRE_DEL_ARCHIVO": nom,
+                    "RUTA_EN_AUTODESK": ruta_actual,
+                    "ITEM_ID": item_id,
+                    "URL_DOC": str(url_webview or "").strip(),
+                    "_VID": vid,
+                }
+                deconstruir_diccionario(it, "ITEM", reg)
+                registros_lote.append(reg)
+                if vid:
+                    vids_lote.append(vid)
+
+            mapa_lote = obtener_atributos_en_lote_acc(project_id, vids_lote, campos_personalizados)
+            for reg in registros_lote:
+                vid = reg.pop("_VID", "")
+                if vid in mapa_lote:
+                    reg.update(mapa_lote[vid])
+                lista_datos.append(reg)
 
         enlaces = data.get("links", {})
         url_api = enlaces["next"].get("href") if "next" in enlaces else None
@@ -1143,6 +1138,9 @@ def main():
     reporte_objetivo = os.getenv("REPORTE_OBJETIVO", "").strip()
     objetivos_lista = [r.strip() for r in reporte_objetivo.split(";") if r.strip()]
 
+    # Caché en memoria para no repetir consultas de la misma carpeta entre reportes
+    cache_carpetas = {}
+
     for nombre_rep, cfg in plantillas.items():
         if objetivos_lista and nombre_rep not in objetivos_lista:
             continue
@@ -1163,70 +1161,111 @@ def main():
             total_registros = 0
 
             for obj in cfg.get("carpetas_seleccionadas", []):
-                project_id, fid = extraer_project_y_folder_id(obj.get("url", ""))
-                if not project_id or not fid:
-                    continue
-
-                excluidas_ids = {extraer_project_y_folder_id(u)[1] for u in obj.get("urls_excluidas", []) if u}
+                url_obj = str(obj.get("url", "")).strip()
+                contrato_obj = str(obj.get("contrato", "")).strip()
+                carpeta_obj = str(obj.get("carpeta", "Raíz")).strip()
                 config_sub = obj.get("config_sub", {})
                 campos_pers = config_sub.get("campos_personalizados", {})
                 id_fecha = str(config_sub.get("id_campo_fecha", ""))
                 id_pendiente = str(config_sub.get("id_campo_pendiente", ""))
-                col_pendiente = campos_pers.get(id_pendiente, "PENDIENTE POR")
-                longitud_max = int(obj.get("longitud_maxima", 10))
+                col_pendiente = str(campos_pers.get(id_pendiente, "PENDIENTE POR")).strip().upper()
 
-                datos_carpeta = []
-                escanear_recursivo(project_id, fid, datos_carpeta, longitud_max, excluidas_ids, campos_pers, obj.get("carpeta", "Raíz"))
-                if not datos_carpeta:
-                    continue
+                clave_cache = (contrato_obj, carpeta_obj, url_obj)
 
-                df_completo = pd.DataFrame(datos_carpeta)
-                if "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION" not in df_completo.columns:
-                    df_completo["ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION"] = ""
-
-                for campo_id in campos_pers.keys():
-                    col_c = f"CAMPO_CUSTOM_{campo_id}"
-                    if col_c not in df_completo.columns:
-                        df_completo[col_c] = pd.NaT if campo_id == id_fecha else ""
-
-                col_fecha_raw = f"CAMPO_CUSTOM_{id_fecha}"
-                if col_fecha_raw in df_completo.columns:
-                    fechas_conv = pd.to_datetime(df_completo[col_fecha_raw], errors="coerce")
-                    if fechas_conv.dt.tz is not None:
-                        fechas_conv = fechas_conv.dt.tz_localize(None)
-                    df_completo["DIAS"] = (fecha_hoy_ts - fechas_conv).dt.days
-                    df_completo[col_fecha_raw] = fechas_conv.dt.strftime("%d/%m/%Y").fillna("")
-                    df_completo["DIAS"] = df_completo["DIAS"].fillna("")
+                if clave_cache in cache_carpetas:
+                    df = cache_carpetas[clave_cache].copy()
                 else:
-                    df_completo["DIAS"] = ""
+                    df = pd.DataFrame()
+                    # 1. Intentar leer primero desde Supabase PostgreSQL (corte del día)
+                    if bd_disponible() and contrato_obj:
+                        try:
+                            df_bd = cargar_documentos_bd(
+                                periodo_corte=periodo_corte,
+                                contrato=contrato_obj,
+                                carpeta=carpeta_obj,
+                                incluir_extra=True,
+                            )
+                            if df_bd is not None and not df_bd.empty:
+                                df = df_bd.copy()
+                                df.columns = [str(c).strip().upper() for c in df.columns]
+                                if "DIAS" in df.columns:
+                                    df["DIAS"] = pd.to_numeric(df["DIAS"], errors="coerce").fillna(0).round(0).astype(int)
+                                    if col_pendiente in df.columns:
+                                        df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
+                                print(f"🟢 [{contrato_obj} | {carpeta_obj}] Cargado desde Supabase ({len(df)} docs).")
+                        except Exception as e_bd_read:
+                            print(f"⚠️ Error leyendo Supabase ({contrato_obj} | {carpeta_obj}): {e_bd_read}")
 
-                renombres = {"NOMBRE_DEL_ARCHIVO": "CODIGO", "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION": "DESCRIPCION"}
-                for cid, nombre_col in campos_pers.items():
-                    renombres[f"CAMPO_CUSTOM_{cid}"] = nombre_col
-                df = df_completo.rename(columns=renombres)
+                    # 2. Si no estaba en Supabase, consultar Autodesk ACC en lotes de 50
+                    if df.empty:
+                        project_id, fid = extraer_project_y_folder_id(url_obj)
+                        if not project_id or not fid:
+                            continue
 
-                if col_pendiente in df.columns:
-                    df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
+                        excluidas_ids = {extraer_project_y_folder_id(u)[1] for u in obj.get("urls_excluidas", []) if u}
+                        longitud_max = int(obj.get("longitud_maxima", 10))
 
-                df["ALCANCE"] = obj.get("alcance", "")
-                df["SUBPROYECTO"] = obj.get("subproyecto", "")
-                df["TIPO_OBRA"] = obj.get("tipo_obra", "")
-                df["CONTRATO"] = obj.get("contrato", "")
-                df["CARPETA"] = obj.get("carpeta", "")
+                        datos_carpeta = []
+                        escanear_recursivo(project_id, fid, datos_carpeta, longitud_max, excluidas_ids, campos_pers, carpeta_obj)
+                        if not datos_carpeta:
+                            cache_carpetas[clave_cache] = pd.DataFrame()
+                            continue
 
-                if bd_disponible():
-                    try:
-                        guardar_documentos_bd(
-                            df_todo=df,
-                            periodo_corte=periodo_corte,
-                            alcance=obj.get("alcance", ""),
-                            subproyecto=obj.get("subproyecto", ""),
-                            tipo_obra=obj.get("tipo_obra", ""),
-                            contrato=obj.get("contrato", ""),
-                            carpeta=obj.get("carpeta", "")
-                        )
-                    except Exception as e_bd:
-                        print(f"⚠️ No se pudo guardar carpeta en BD: {e_bd}")
+                        df_completo = pd.DataFrame(datos_carpeta)
+                        if "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION" not in df_completo.columns:
+                            df_completo["ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION"] = ""
+
+                        for campo_id in campos_pers.keys():
+                            col_c = f"CAMPO_CUSTOM_{campo_id}"
+                            if col_c not in df_completo.columns:
+                                df_completo[col_c] = pd.NaT if campo_id == id_fecha else ""
+
+                        col_fecha_raw = f"CAMPO_CUSTOM_{id_fecha}"
+                        if col_fecha_raw in df_completo.columns:
+                            fechas_conv = pd.to_datetime(df_completo[col_fecha_raw], errors="coerce")
+                            if fechas_conv.dt.tz is not None:
+                                fechas_conv = fechas_conv.dt.tz_localize(None)
+                            df_completo["DIAS"] = (fecha_hoy_ts - fechas_conv).dt.days
+                            df_completo[col_fecha_raw] = fechas_conv.dt.strftime("%d/%m/%Y").fillna("")
+                            df_completo["DIAS"] = pd.to_numeric(df_completo["DIAS"], errors="coerce").fillna(0).round(0).astype(int)
+                        else:
+                            df_completo["DIAS"] = 0
+
+                        renombres = {"NOMBRE_DEL_ARCHIVO": "CODIGO", "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION": "DESCRIPCION"}
+                        for cid, nombre_col in campos_pers.items():
+                            renombres[f"CAMPO_CUSTOM_{cid}"] = str(nombre_col).strip().upper()
+                        df = df_completo.rename(columns=renombres)
+                        df.columns = [str(c).strip().upper() for c in df.columns]
+
+                        if col_pendiente in df.columns:
+                            df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
+
+                        df["ALCANCE"] = obj.get("alcance", "")
+                        df["SUBPROYECTO"] = obj.get("subproyecto", "")
+                        df["TIPO_OBRA"] = obj.get("tipo_obra", "")
+                        df["CONTRATO"] = contrato_obj
+                        df["CARPETA"] = carpeta_obj
+
+                        print(f"☁️ [{contrato_obj} | {carpeta_obj}] Escaneado desde ACC ({len(df)} docs).")
+
+                        if bd_disponible():
+                            try:
+                                guardar_documentos_bd(
+                                    df_todo=df,
+                                    periodo_corte=periodo_corte,
+                                    alcance=obj.get("alcance", ""),
+                                    subproyecto=obj.get("subproyecto", ""),
+                                    tipo_obra=obj.get("tipo_obra", ""),
+                                    contrato=contrato_obj,
+                                    carpeta=carpeta_obj
+                                )
+                            except Exception as e_bd:
+                                print(f"⚠️ No se pudo guardar carpeta en BD: {e_bd}")
+
+                    cache_carpetas[clave_cache] = df.copy()
+
+                if df.empty:
+                    continue
 
                 df = aplicar_condiciones_filtro(df, cfg.get("condiciones_filtro", []))
                 if df.empty:
@@ -1234,7 +1273,7 @@ def main():
 
                 cols_usuario = cfg.get("columnas_excel", [])
                 if cols_usuario:
-                    cols_mapeadas = ["DIAS" if c == "DIAS_TRANSCURRIDOS" else c for c in cols_usuario]
+                    cols_mapeadas = ["DIAS" if str(c).upper() == "DIAS_TRANSCURRIDOS" else str(c).strip().upper() for c in cols_usuario]
                     cols_finales = [c for c in cols_mapeadas if c in df.columns]
                 else:
                     cols_finales = [c for c in ORDEN_COLUMNAS_DASHBOARD if c in df.columns]
@@ -1242,10 +1281,10 @@ def main():
                 df_export = df[cols_finales].copy()
                 total_registros += len(df_export)
 
-                etiqueta_hoja = f"{obj.get('contrato', '')}_{obj.get('carpeta', '')}"
+                etiqueta_hoja = f"{contrato_obj}_{carpeta_obj}"
                 hojas_info.append({
                     "hoja": limpiar_nombre_hoja(etiqueta_hoja, hojas_usadas),
-                    "titulo": f"Detalle de Documentos: {obj.get('carpeta', '')}",
+                    "titulo": f"Detalle de Documentos: {carpeta_obj}",
                     "df": df_export,
                     "df_full": df,
                     "col_pendiente": col_pendiente,
@@ -1254,8 +1293,8 @@ def main():
                         "alcance": obj.get("alcance", ""),
                         "subproyecto": obj.get("subproyecto", ""),
                         "tipo_obra": obj.get("tipo_obra", ""),
-                        "contrato": obj.get("contrato", ""),
-                        "carpeta": obj.get("carpeta", ""),
+                        "contrato": contrato_obj,
+                        "carpeta": carpeta_obj,
                     }
                 })
 
