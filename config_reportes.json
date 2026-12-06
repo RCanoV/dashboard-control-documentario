@@ -8874,7 +8874,7 @@
             "rcano@shp.pe",
             "jcornejo@shp.pe"
         ],
-        "asunto": "I26A40 - PENDIENTES MUTUDA - {nombre_reporte} ({fecha})",
+        "asunto": "Reporte - I26A40 - PENDIENTES MUTUDA - {nombre_reporte} ({fecha})",
         "cuerpo": "Estimados,\n\nSe adjunta el reporte de PENDIENTES POR SHP:\n\nActualizado al {fecha} ({total_registros} registros).\n\nPor favor, subsanar a la brevedad.\n\nSaludos.\n\nRoberto Cano \nControl Documentario SHP",
         "columnas_excel": [
             "CODIGO",
