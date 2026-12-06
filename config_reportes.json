@@ -8852,7 +8852,7 @@
                 "logica": "Y (AND)",
                 "campo": "PENDIENTE POR",
                 "operador": "igual a",
-                "valor": "CONTRATISTA"
+                "valor": "SHP"
             }
         ],
         "dias_semana": [
