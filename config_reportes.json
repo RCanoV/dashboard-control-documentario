@@ -9197,149 +9197,144 @@
             "Plan de Conservacion"
         ],
         "filtro_subproyecto": [
-            "Paquete 03 Mina"
+            "Paquete 07 Lima"
         ],
         "filtro_contrato": [
-            "C624 CGI-SHP-024-2026"
+            "CGI-SHP-013-2026"
         ],
         "carpetas_seleccionadas": [
             {
                 "alcance": "Plan de Conservacion",
-                "subproyecto": "Paquete 03 Mina",
-                "tipo_obra": "Mina",
-                "contrato": "C624 CGI-SHP-024-2026",
+                "subproyecto": "Paquete 07 Lima",
+                "tipo_obra": "Lima",
+                "contrato": "CGI-SHP-013-2026",
                 "carpeta": "Construccion",
-                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.6f4Tpw-jTu-2_z8ysdZ3rw&viewModel=detail&moduleId=folders",
+                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XLSVu_D3QlSU-lV6QdJ5Gg&viewModel=detail&moduleId=folders",
                 "longitud_maxima": 10,
                 "config_sub": {
                     "campos_personalizados": {
-                        "5737743": "REV",
-                        "5737740": "PENDIENTE POR",
                         "5737741": "FECHA",
+                        "5737740": "PENDIENTE POR",
                         "5737742": "ESTADO",
-                        "5737729": "DISCIPLINA",
                         "5737728": "TIPO DOC",
                         "5737738": "AREA",
-                        "5737737": "FASE"
+                        "5737737": "FASE",
+                        "5737729": "DISCIPLINA"
                     },
                     "id_campo_fecha": "5737741",
                     "id_campo_pendiente": "5737740"
                 },
                 "urls_excluidas": [
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.L17F4gQ5QeeRgtrsF6oQTg&viewModel=detail&moduleId=folders",
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.DH6CRKemTJqfDz2Je3zE9g&viewModel=detail&moduleId=folders"
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xPWwVkldRSyFNOixpNwRvg&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.zq2uTvmnTPCi7rmADMeZ6Q&viewModel=detail&moduleId=folders"
                 ],
                 "ruta_guardado_local": ""
             },
             {
                 "alcance": "Plan de Conservacion",
-                "subproyecto": "Paquete 03 Mina",
-                "tipo_obra": "Mina",
-                "contrato": "C624 CGI-SHP-024-2026",
-                "carpeta": "RFIs",
-                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.ut8q9MX_STmGYaXM5TLLng&viewModel=detail&moduleId=folders",
+                "subproyecto": "Paquete 07 Lima",
+                "tipo_obra": "Lima",
+                "contrato": "CGI-SHP-013-2026",
+                "carpeta": "RFI",
+                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.effHI1b5QICsDAQBcUrS9Q&viewModel=detail&moduleId=folders",
                 "longitud_maxima": 3,
                 "config_sub": {
                     "campos_personalizados": {
-                        "5737743": "REV",
-                        "5737740": "PENDIENTE POR",
                         "5737741": "FECHA",
+                        "5737740": "PENDIENTE POR",
                         "5737742": "ESTADO",
-                        "5737729": "DISCIPLINA",
                         "5737728": "TIPO DOC",
                         "5737738": "AREA",
-                        "5737737": "FASE"
+                        "5737737": "FASE",
+                        "5737729": "DISCIPLINA"
                     },
                     "id_campo_fecha": "5737741",
                     "id_campo_pendiente": "5737740"
                 },
                 "urls_excluidas": [
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.L17F4gQ5QeeRgtrsF6oQTg&viewModel=detail&moduleId=folders",
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.DH6CRKemTJqfDz2Je3zE9g&viewModel=detail&moduleId=folders"
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xPWwVkldRSyFNOixpNwRvg&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.zq2uTvmnTPCi7rmADMeZ6Q&viewModel=detail&moduleId=folders"
                 ],
                 "ruta_guardado_local": ""
             },
             {
                 "alcance": "Plan de Conservacion",
-                "subproyecto": "Paquete 03 Mina",
-                "tipo_obra": "Mina",
-                "contrato": "C624 CGI-SHP-024-2026",
-                "carpeta": "Valorizaciones",
-                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.dp9F3hlAQMmHsYn4xmjqtA&viewModel=detail&moduleId=folders",
-                "longitud_maxima": 6,
+                "subproyecto": "Paquete 07 Lima",
+                "tipo_obra": "Lima",
+                "contrato": "CGI-SHP-013-2026",
+                "carpeta": "RNC",
+                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.8DIKwX-bTyq0l2pX9a4_Fg&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
                 "config_sub": {
                     "campos_personalizados": {
-                        "5737743": "REV",
-                        "5737740": "PENDIENTE POR",
                         "5737741": "FECHA",
+                        "5737740": "PENDIENTE POR",
                         "5737742": "ESTADO",
-                        "5737729": "DISCIPLINA",
                         "5737728": "TIPO DOC",
                         "5737738": "AREA",
-                        "5737737": "FASE"
+                        "5737737": "FASE",
+                        "5737729": "DISCIPLINA"
                     },
                     "id_campo_fecha": "5737741",
                     "id_campo_pendiente": "5737740"
                 },
                 "urls_excluidas": [
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.L17F4gQ5QeeRgtrsF6oQTg&viewModel=detail&moduleId=folders",
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.DH6CRKemTJqfDz2Je3zE9g&viewModel=detail&moduleId=folders"
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xPWwVkldRSyFNOixpNwRvg&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.zq2uTvmnTPCi7rmADMeZ6Q&viewModel=detail&moduleId=folders"
                 ],
                 "ruta_guardado_local": ""
             },
             {
                 "alcance": "Plan de Conservacion",
-                "subproyecto": "Paquete 03 Mina",
-                "tipo_obra": "Mina",
-                "contrato": "C624 CGI-SHP-024-2026",
-                "carpeta": "Cartas",
-                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.drLhaXctTaeQSBS5bU7hjg&viewModel=detail&moduleId=folders",
-                "longitud_maxima": 7,
+                "subproyecto": "Paquete 07 Lima",
+                "tipo_obra": "Lima",
+                "contrato": "CGI-SHP-013-2026",
+                "carpeta": "VALORIZACIONES",
+                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.Wk_us_7_TtCP1-kNSPpXTA&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
                 "config_sub": {
                     "campos_personalizados": {
-                        "5737743": "REV",
-                        "5737740": "PENDIENTE POR",
                         "5737741": "FECHA",
+                        "5737740": "PENDIENTE POR",
                         "5737742": "ESTADO",
-                        "5737729": "DISCIPLINA",
                         "5737728": "TIPO DOC",
                         "5737738": "AREA",
-                        "5737737": "FASE"
+                        "5737737": "FASE",
+                        "5737729": "DISCIPLINA"
                     },
                     "id_campo_fecha": "5737741",
                     "id_campo_pendiente": "5737740"
                 },
                 "urls_excluidas": [
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.L17F4gQ5QeeRgtrsF6oQTg&viewModel=detail&moduleId=folders",
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.DH6CRKemTJqfDz2Je3zE9g&viewModel=detail&moduleId=folders"
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xPWwVkldRSyFNOixpNwRvg&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.zq2uTvmnTPCi7rmADMeZ6Q&viewModel=detail&moduleId=folders"
                 ],
                 "ruta_guardado_local": ""
             },
             {
                 "alcance": "Plan de Conservacion",
-                "subproyecto": "Paquete 03 Mina",
-                "tipo_obra": "Mina",
-                "contrato": "C624 CGI-SHP-024-2026",
-                "carpeta": "RNCs",
-                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TkNgo2NmRWiAjICC9hftHA&viewModel=detail&moduleId=folders",
-                "longitud_maxima": 7,
+                "subproyecto": "Paquete 07 Lima",
+                "tipo_obra": "Lima",
+                "contrato": "CGI-SHP-013-2026",
+                "carpeta": "CARTAS",
+                "url": "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.czQUOAzcTgS5APfjX_oUlg&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
                 "config_sub": {
                     "campos_personalizados": {
-                        "5737743": "REV",
-                        "5737740": "PENDIENTE POR",
                         "5737741": "FECHA",
+                        "5737740": "PENDIENTE POR",
                         "5737742": "ESTADO",
-                        "5737729": "DISCIPLINA",
                         "5737728": "TIPO DOC",
                         "5737738": "AREA",
-                        "5737737": "FASE"
+                        "5737737": "FASE",
+                        "5737729": "DISCIPLINA"
                     },
                     "id_campo_fecha": "5737741",
                     "id_campo_pendiente": "5737740"
                 },
                 "urls_excluidas": [
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.L17F4gQ5QeeRgtrsF6oQTg&viewModel=detail&moduleId=folders",
-                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.DH6CRKemTJqfDz2Je3zE9g&viewModel=detail&moduleId=folders"
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xPWwVkldRSyFNOixpNwRvg&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/d11143b8-25a1-4eaa-a49c-d491c738f06c?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.zq2uTvmnTPCi7rmADMeZ6Q&viewModel=detail&moduleId=folders"
                 ],
                 "ruta_guardado_local": ""
             }
@@ -9363,20 +9358,20 @@
             "10:00"
         ],
         "para": [
-            "nchura@shp.pe"
+            "mwang@shp.pe",
+            "rgamarra@shp.pe"
         ],
         "cc": [
             "rcano@shp.pe"
         ],
         "asunto": "Reporte - {nombre_reporte} ({fecha})",
-        "cuerpo": "Estimada Patricia:\n\nSe adjunta Reporte PENDIENTES POR SHP",
+        "cuerpo": "Estimada Ronald, Mario:\n\nSe adjunta Reporte PENDIENTES POR SHP",
         "columnas_excel": [
             "AREA",
             "DISCIPLINA",
             "TIPO DOC",
             "CODIGO",
             "DESCRIPCION",
-            "REV",
             "FECHA",
             "ESTADO",
             "PENDIENTE POR",
