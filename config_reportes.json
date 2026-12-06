@@ -9241,6 +9241,202 @@
         ],
         "incluir_resumen_estado": true
     },
+    "I25G50 Subestacion Mina II -  Construccion y Procura C602 - PENDIENTES SHP": {
+        "activo": true,
+        "incluir_resumen_estado": true,
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "filtro_alcance": [
+            "Proyectos Mayores"
+        ],
+        "filtro_subproyecto": [
+            "I25G50 Subestacion Mina 02"
+        ],
+        "filtro_contrato": [
+            "Construccion CGI-SHP-002-2026"
+        ],
+        "carpetas_seleccionadas": [
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "I25G50 Subestacion Mina 02",
+                "tipo_obra": "Construccion",
+                "contrato": "Construccion CGI-SHP-002-2026",
+                "carpeta": "Construccion",
+                "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.57IjB1H5SE21kdHaCSggmA&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "6805049": "REV",
+                        "6805036": "PENDIENTE POR",
+                        "6805048": "FECHA",
+                        "6805037": "ESTADO",
+                        "6805033": "TIPO DOC",
+                        "6805034": "DISCIPLINA",
+                        "6805039": "AREA",
+                        "6805038": "FASE"
+                    },
+                    "id_campo_fecha": "6805048",
+                    "id_campo_pendiente": "6805036"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XpQIwl2bTsGKyj0Zq6Po5A&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TAnNbq_wSE2ZtwcYCDDxZg&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "I25G50 Subestacion Mina 02",
+                "tipo_obra": "Construccion",
+                "contrato": "Construccion CGI-SHP-002-2026",
+                "carpeta": "RFIs",
+                "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.Ebb0m1piTdOroPuEAcLLog&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 5,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "6805049": "REV",
+                        "6805036": "PENDIENTE POR",
+                        "6805048": "FECHA",
+                        "6805037": "ESTADO",
+                        "6805033": "TIPO DOC",
+                        "6805034": "DISCIPLINA",
+                        "6805039": "AREA",
+                        "6805038": "FASE"
+                    },
+                    "id_campo_fecha": "6805048",
+                    "id_campo_pendiente": "6805036"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XpQIwl2bTsGKyj0Zq6Po5A&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TAnNbq_wSE2ZtwcYCDDxZg&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "I25G50 Subestacion Mina 02",
+                "tipo_obra": "Construccion",
+                "contrato": "Construccion CGI-SHP-002-2026",
+                "carpeta": "CARTAS",
+                "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.rZ_nAhabTMOcvYPjV8Et7w&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "6805049": "REV",
+                        "6805036": "PENDIENTE POR",
+                        "6805048": "FECHA",
+                        "6805037": "ESTADO",
+                        "6805033": "TIPO DOC",
+                        "6805034": "DISCIPLINA",
+                        "6805039": "AREA",
+                        "6805038": "FASE"
+                    },
+                    "id_campo_fecha": "6805048",
+                    "id_campo_pendiente": "6805036"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XpQIwl2bTsGKyj0Zq6Po5A&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TAnNbq_wSE2ZtwcYCDDxZg&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "I25G50 Subestacion Mina 02",
+                "tipo_obra": "Construccion",
+                "contrato": "Construccion CGI-SHP-002-2026",
+                "carpeta": "RNC",
+                "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.W56SQyO5Rf-NNxga7tjblA&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "6805049": "REV",
+                        "6805036": "PENDIENTE POR",
+                        "6805048": "FECHA",
+                        "6805037": "ESTADO",
+                        "6805033": "TIPO DOC",
+                        "6805034": "DISCIPLINA",
+                        "6805039": "AREA",
+                        "6805038": "FASE"
+                    },
+                    "id_campo_fecha": "6805048",
+                    "id_campo_pendiente": "6805036"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XpQIwl2bTsGKyj0Zq6Po5A&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TAnNbq_wSE2ZtwcYCDDxZg&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "I25G50 Subestacion Mina 02",
+                "tipo_obra": "Construccion",
+                "contrato": "Construccion CGI-SHP-002-2026",
+                "carpeta": "VALORIZACION",
+                "url": "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.G2NVLxBVTmesPSX_dkiztQ&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 3,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "6805049": "REV",
+                        "6805036": "PENDIENTE POR",
+                        "6805048": "FECHA",
+                        "6805037": "ESTADO",
+                        "6805033": "TIPO DOC",
+                        "6805034": "DISCIPLINA",
+                        "6805039": "AREA",
+                        "6805038": "FASE"
+                    },
+                    "id_campo_fecha": "6805048",
+                    "id_campo_pendiente": "6805036"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XpQIwl2bTsGKyj0Zq6Po5A&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/18ec0b1a-6335-472d-95bb-854a9259704e?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.TAnNbq_wSE2ZtwcYCDDxZg&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            }
+        ],
+        "condiciones_filtro": [
+            {
+                "logica": "Y (AND)",
+                "campo": "PENDIENTE POR",
+                "operador": "igual a",
+                "valor": "SHP"
+            }
+        ],
+        "dias_semana": [
+            "Lunes",
+            "Martes",
+            "Miércoles",
+            "Jueves",
+            "Viernes"
+        ],
+        "horarios": [
+            "10:00"
+        ],
+        "para": [
+            "myaranga@shp.pe",
+            "practicantediseno@shp.pe"
+        ],
+        "cc": [
+            "rcano@shp.pe",
+            "jcornejo@shp.pe"
+        ],
+        "asunto": "Reporte - {nombre_reporte} ({fecha})",
+        "cuerpo": "Estimado Mauro:\n\nSe adjunta Reporte PENDIENTES POR SHP",
+        "columnas_excel": [
+            "AREA",
+            "DISCIPLINA",
+            "TIPO DOC",
+            "CODIGO",
+            "DESCRIPCION",
+            "REV",
+            "FECHA",
+            "ESTADO",
+            "PENDIENTE POR",
+            "DIAS_TRANSCURRIDOS"
+        ]
+    },
     "I26R20 Tanque 402-026 - C619 - PENDIENTES CHEC": {
         "activo": true,
         "modo_envio": "☁️ Nube (GitHub + Gmail)",
