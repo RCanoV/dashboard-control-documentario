@@ -257,6 +257,263 @@
             "DIAS_TRANSCURRIDOS"
         ]
     },
+    "994432 Suministro de Energia - PENDIENTE SHP": {
+        "activo": true,
+        "incluir_resumen_estado": true,
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "filtro_alcance": [
+            "Proyectos Mayores"
+        ],
+        "filtro_subproyecto": [
+            "998316 Nuevo Muelle San Nicolas"
+        ],
+        "filtro_contrato": [
+            "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle"
+        ],
+        "carpetas_seleccionadas": [
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "RFI",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.8c2bCJS7Q4SjooDK3eCcvA&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "Ingenieria",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.S0K1v-00RKiH2DOGkiDoLQ&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "Construccion",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.m7FnBiVZQ7aKy_q7iga2Pw&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "Cartas",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.cEuwTI6-To6FquatGwS_kQ&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "RNCs",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.LID0I47vTeyh4zGL8Mid_w&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "Valorizaciones",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xGU_tIm1S9GO64hZGF6a0g&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "Suministro Energia",
+                "contrato": "CGI-SHP-009-2026 - Suministro de Energía SN y ZA - Construcción Líneas Primarias y S.E. Nuevo Muelle",
+                "carpeta": "AS BUILT",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.fU-kxpqBToegtcXru54Clw&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.f3UZFVCWS3yWUPFXIpeFOA&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.wK7HIOLsSfmfha-EedTqBw&viewModel=detail&moduleId=folders",
+                    "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.3WMgvOQmQXujQ1d5oT2jXQ&viewModel=detail&moduleId=folders"
+                ],
+                "ruta_guardado_local": ""
+            }
+        ],
+        "condiciones_filtro": [
+            {
+                "logica": "Y (AND)",
+                "campo": "PENDIENTE POR",
+                "operador": "está en (lista)",
+                "valor": "SHP"
+            }
+        ],
+        "dias_semana": [
+            "Lunes",
+            "Martes",
+            "Miércoles",
+            "Jueves",
+            "Viernes"
+        ],
+        "horarios": [
+            "10:00"
+        ],
+        "para": [
+            "amalaga@shp.pe",
+            "jherrera@shp.pe"
+        ],
+        "cc": [
+            "rcano@shp.pe"
+        ],
+        "asunto": "Reporte - {nombre_reporte} ({fecha})",
+        "cuerpo": "Estimado Alexander,\n\nSe adjunta el reporte PENDIENTE POR SHP:",
+        "columnas_excel": [
+            "AREA",
+            "DISCIPLINA",
+            "CODIGO",
+            "DESCRIPCION",
+            "REV",
+            "FECHA",
+            "ESTADO",
+            "PENDIENTE POR",
+            "DIAS_TRANSCURRIDOS"
+        ]
+    },
     "994440 - ESTADO DE VALORIZACIONES OBRAS ELECTROMECANICAS LINEA 3": {
         "activo": true,
         "modo_envio": "☁️ Nube (GitHub + Gmail)",
