@@ -1146,6 +1146,74 @@
                     ]
                 }
             }
+        },
+        "Reparacion de Silo de Mineral 04 Tolvas ZN": {
+            "config": {
+                "campos_personalizados": {
+                    "11528020": "REV",
+                    "11528048": "PENDIENTE POR",
+                    "11528045": "FECHA",
+                    "11528043": "ESTADO",
+                    "11528058": "API",
+                    "11528093": "FASE",
+                    "11528067": "AREA",
+                    "11528276": "TIPO DOC",
+                    "11528119": "DISCIPLINA"
+                },
+                "id_campo_fecha": "11528045",
+                "id_campo_pendiente": "11528048"
+            },
+            "Mina": {
+                "CGI-SHP-033-2026": {
+                    "nombre_proyecto": "",
+                    "tipo_contrato": "Contrato Directo",
+                    "nombre_supervisor": "",
+                    "coordinador_shp": "Victor Injante",
+                    "administrador_contratos": "",
+                    "ruta_guardado_local": "",
+                    "urls_excluidas": [
+                        "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.9ptA81q5SqapgNrXDWfktQ&viewModel=detail&moduleId=folders",
+                        "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.T3X8j7OoT_6wg4RA1YQjQw&viewModel=detail&moduleId=folders"
+                    ],
+                    "carpetas_config": [
+                        {
+                            "nombre": "Construccion",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.emulBU5rScOaYYliAcUUlg&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "RFI",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.69YqngAIRwyeHX2DO5bTkQ&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "CARTAS",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.DSzKAa3fTNGvUo2sNhO0tg&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "RNCs",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.nkooTnQeQPeSgUpbMaHUgA&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "VALORIZACIONES",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.Y2EQM4DMTyKiaB5dbAxf3w&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "CRONOGRAMAS",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.4meMJxHtQJe57Q8ATneUZQ&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        },
+                        {
+                            "nombre": "AS BUILT",
+                            "url": "https://acc.autodesk.com/docs/files/projects/a13576e3-0fdb-412b-aa60-b4bab30ff0e8?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.pCoJ6AXnQe-lNXwWkH-SAA&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        }
+                    ]
+                }
+            }
         }
     },
     "Proyecto con Operaciones": {
