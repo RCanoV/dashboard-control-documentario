@@ -236,18 +236,12 @@
             "10:00"
         ],
         "para": [
-            "cdebim.cccc@gmail.com"
+            "cdebim.cccc@gmail.com",
+            "controldoc.marcona@cccc-peru.com"
         ],
         "cc": [
             "rcano@shp.pe",
-            "jherrera@shp.pe",
-            "jalvarez@shp.pe",
-            "amalaga@shp.pe",
-            "malmeyda@shp.pe",
-            "ingcalidadsupmsn@covecperu.com",
-            "gerproyectossupmsn@covecperu.com",
-            "chenhao@covecperu.com",
-            "jcornejo@shp.pe"
+            "amalaga@shp.pe"
         ],
         "asunto": "Reporte - {nombre_reporte} ({fecha})",
         "cuerpo": "Estimadoa Lizbeth,\n\nSe adjunta el reporte PENDIENTE POR CCCC:",
