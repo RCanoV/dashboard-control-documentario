@@ -8866,16 +8866,16 @@
             "10:00"
         ],
         "para": [
-            "controldocumentario.marcona@mutudametal.com",
-            "residentepaq5bm@covecperu.com"
+            "jbeltran@shp.pe",
+            "mloyola@shp.pe",
+            "fchavez@shp.pe"
         ],
         "cc": [
-            "jbeltran@shp.pe",
             "rcano@shp.pe",
             "jcornejo@shp.pe"
         ],
         "asunto": "I26A40 - PENDIENTES MUTUDA - {nombre_reporte} ({fecha})",
-        "cuerpo": "Estimados Sres MUTUDA,\n\nSe adjunta el reporte PENDIENTES POR MUTUDA correspondiente al proyecto :  {nombre_reporte} \n\nActualizado al {fecha} ({total_registros} registros).\n\nPor favor, subsanar a la brevedad.\n\nSaludos.\n\nRoberto Cano \nControl Documentario SHP",
+        "cuerpo": "Estimados,\n\nSe adjunta el reporte de PENDIENTES POR SHP:\n\nActualizado al {fecha} ({total_registros} registros).\n\nPor favor, subsanar a la brevedad.\n\nSaludos.\n\nRoberto Cano \nControl Documentario SHP",
         "columnas_excel": [
             "CODIGO",
             "DESCRIPCION",
