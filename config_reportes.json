@@ -9993,7 +9993,7 @@
                 "logica": "Y (AND)",
                 "campo": "PENDIENTE POR",
                 "operador": "está en (lista)",
-                "valor": "CESEL, BSIET"
+                "valor": "SHP"
             }
         ],
         "dias_semana": [
@@ -10007,16 +10007,15 @@
             "10:00"
         ],
         "para": [
-            "mario.huaman@bsietperu.com",
-            "egiver.peru@gmail.com",
-            "dchamorro@cesel.com.pe",
-            "eespinozar@cesel.com.pe"
+            "myaranga@shp.pe",
+            "practicantediseno@shp.pe"
         ],
         "cc": [
-            "rcano@shp.pe"
+            "rcano@shp.pe",
+            "jcornejo@shp.pe"
         ],
         "asunto": "Reporte - {nombre_reporte} ({fecha})",
-        "cuerpo": "Estimados Sres CESEL y BSIET:\n\nSe adjunta Reporte PENDIENTES POR  CESEL Y BSIET",
+        "cuerpo": "Estimado Mauro:\n\nSe adjunta Reporte PENDIENTES POR SHP:",
         "columnas_excel": [
             "AREA",
             "DISCIPLINA",
