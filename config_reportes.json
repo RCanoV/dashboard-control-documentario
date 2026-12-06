@@ -264,7 +264,8 @@
         ],
         "asunto": "Reporte Control Documentario - {nombre_reporte} ({fecha})",
         "cuerpo": "Estimados,\n\nSe adjunta el reporte {nombre_reporte} actualizado al {fecha} ({total_registros} registros).\n\nSaludos.",
-        "columnas_excel": []
+        "columnas_excel": [],
+        "incluir_resumen_estado": true
     },
     "994440 Miscelaneos - C618 - PENDIENTES CVC": {
         "activo": true,
@@ -453,7 +454,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "994440 Miscelaneos - C618 - PENDIENTES SHP": {
         "activo": true,
@@ -644,7 +646,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Miscelaneos - C626 - PENDIENTES SHP": {
         "activo": true,
@@ -836,7 +839,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Miscelaneos - C626 - PENDIENTES TECGU": {
         "activo": true,
@@ -1026,7 +1030,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 01 - C519 - PENDIENTES SGMC": {
         "activo": true,
@@ -1247,7 +1252,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 01 - C519 - PENDIENTES SHP": {
         "activo": true,
@@ -1469,7 +1475,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 02 - C527 - PENDIENTES CHEC": {
         "activo": true,
@@ -1691,7 +1698,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 02 - C527 - PENDIENTES SHP": {
         "activo": true,
@@ -1913,7 +1921,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 03 - C530 - PENDIENTES CHEC": {
         "activo": true,
@@ -2135,7 +2144,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 03 - C530 - PENDIENTES SHP": {
         "activo": true,
@@ -2339,7 +2349,8 @@
         ],
         "para": [
             "wsalas@shp.pe",
-            "practicanteconstruccion@shp.pe"
+            "practicanteconstruccion@shp.pe",
+            "emayta@shp.pe"
         ],
         "cc": [
             "rcano@shp.pe"
@@ -2357,7 +2368,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 04 - C539 - PENDIENTES SGMC": {
         "activo": true,
@@ -2578,7 +2590,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 04 - C539 - PENDIENTES SHP": {
         "activo": true,
@@ -2799,7 +2812,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 05 - C534 - PENDIENTES COVEC": {
         "activo": true,
@@ -3020,7 +3034,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OCIV 05 - C534 - PENDIENTES SHP": {
         "activo": true,
@@ -3241,7 +3256,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 01 - C601 - PENDIENTES BISA": {
         "activo": true,
@@ -3436,7 +3452,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 01 - C601 - PENDIENTES CHEC": {
         "activo": true,
@@ -3631,7 +3648,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 01 - C601 - PENDIENTES SHP": {
         "activo": true,
@@ -3826,7 +3844,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 02 - C603 - PENDIENTES BISA": {
         "activo": true,
@@ -4020,7 +4039,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 02 - C603 - PENDIENTES SGMC": {
         "activo": true,
@@ -4214,7 +4234,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 02 - C603 - PENDIENTES SHP": {
         "activo": true,
@@ -4410,7 +4431,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 03 - C605 - PENDIENTES BISA": {
         "activo": true,
@@ -4604,7 +4626,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 03 - C605 - PENDIENTES SGMC": {
         "activo": true,
@@ -4798,7 +4821,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 03 - C605 - PENDIENTES SHP": {
         "activo": true,
@@ -4993,7 +5017,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 04 - C606 - PENDIENTES BISA": {
         "activo": true,
@@ -5188,7 +5213,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 04 - C606 - PENDIENTES CHEC": {
         "activo": true,
@@ -5383,7 +5409,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 04 - C606 - PENDIENTES SHP": {
         "activo": true,
@@ -5578,7 +5605,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 05A - C604 - PENDIENTES BISA": {
         "activo": true,
@@ -5773,7 +5801,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 05A - C604 - PENDIENTES CCCC": {
         "activo": true,
@@ -5970,7 +5999,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 05A - C604 - PENDIENTES SHP": {
         "activo": true,
@@ -6168,7 +6198,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 05B - C610 - PENDIENTES BISA": {
         "activo": true,
@@ -6362,7 +6393,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 05B - C610 - PENDIENTES COVEC": {
         "activo": true,
@@ -6557,7 +6589,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 05B - C610 - PENDIENTES SHP": {
         "activo": true,
@@ -6756,7 +6789,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 06 - C611 - PENDIENTES AID": {
         "activo": true,
@@ -6973,7 +7007,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 06 - C611 - PENDIENTES BISA": {
         "activo": true,
@@ -7189,7 +7224,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 06 - C611 - PENDIENTES SHP": {
         "activo": true,
@@ -7411,7 +7447,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 07 - C612 - PENDIENTES BISA": {
         "activo": true,
@@ -7600,7 +7637,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 07 - C612 - PENDIENTES SGMC": {
         "activo": true,
@@ -7797,7 +7835,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "994440 Paquete OEM 07 - C612 - PENDIENTES SHP": {
         "activo": true,
@@ -7991,7 +8030,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "998316 Nuevo Muelle SN - C466 - AS BUILT": {
         "activo": true,
@@ -8076,7 +8116,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "I-26A40 -SISTEMA COMPENSACION MEDIANTE TOLVA, CAPACIDAD 4,500 TPH CONVEYOR 2 MN": {
         "activo": true,
@@ -8198,7 +8239,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "I25G40 Mina 09 y 10 - C630 - PENDIENTES SHP": {
         "activo": true,
@@ -8373,7 +8415,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "I26R20 Tanque 402-026 - C619 - PENDIENTES CHEC": {
         "activo": true,
@@ -8567,7 +8610,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "I26R20 Tanque 402-026 - C619 - PENDIENTES SHP": {
         "activo": true,
@@ -8764,7 +8808,8 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ]
+        ],
+        "incluir_resumen_estado": true
     },
     "Plan Conservacion PQ03 - C624 - PENDIENTES CVC": {
         "activo": true,
@@ -8952,7 +8997,8 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     },
     "Plan Conservacion PQ03 - C624 - PENDIENTES SHP": {
         "activo": true,
@@ -9140,6 +9186,7 @@
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
         ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)"
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
+        "incluir_resumen_estado": true
     }
 }
