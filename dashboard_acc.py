@@ -2074,6 +2074,19 @@ def _render_vista_carpeta(
 
 
 # --- Estado inicial de sesión ---
+
+if "estructura_cargada_sesion" not in st.session_state:
+    try:
+        est_remota, sha_remoto = cargar_estructura_github(ESTRUCTURA_PROYECTOS)
+        if isinstance(est_remota, dict) and est_remota:
+            ESTRUCTURA_PROYECTOS.clear()
+            ESTRUCTURA_PROYECTOS.update(est_remota)
+        if sha_remoto:
+            globals()["_SHA_INICIAL"] = sha_remoto
+    except Exception:
+        pass
+    st.session_state["estructura_cargada_sesion"] = True
+
 if "version_cache" not in st.session_state:
     st.session_state.version_cache = 0
 if "ultima_actualizacion" not in st.session_state:
