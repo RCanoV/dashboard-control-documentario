@@ -7,6 +7,19 @@ import json
 GITHUB_REPO = "rcanov/dashboard-control-documentario"
 RUTA_ESTRUCTURA = "estructura_proyectos.json"
 
+def _sincronizar_estructura_en_memoria(nueva_estructura: dict):
+    """Actualiza ESTRUCTURA_PROYECTOS in-place y limpia cachés/estados dependientes."""
+    if isinstance(nueva_estructura, dict):
+        ESTRUCTURA_PROYECTOS.clear()
+        ESTRUCTURA_PROYECTOS.update(nueva_estructura)
+
+    st.cache_data.clear()
+    st.session_state["version_cache"] = st.session_state.get("version_cache", 0) + 1
+    st.session_state.pop("reporte_global_corte", None)
+    st.session_state.pop("reporte_global_df", None)
+    st.session_state.pop("reporte_global_estados_df", None)
+    st.session_state.pop("reporte_global_pendientes_df", None)
+    st.session_state.pop("consolidado_resultado", None)
 
 def _obtener_github_token() -> str:
     try:
@@ -223,6 +236,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                     if cambios:
                         res = guardar_estructura_github(estructura_actual, sha_actual)
                         if res.status_code in [200, 201]:
+                            _sincronizar_estructura_en_memoria(estructura_actual)
                             st.session_state["modo_editar_nombres"] = False
                             st.success("✅ Nombres actualizados en GitHub correctamente.")
                             st.rerun()
@@ -412,7 +426,8 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                 estructura_actual[alcance_final.strip()][sub_final.strip()][obra_final.strip()][cont_final.strip()] = datos_contrato
 
                 res = guardar_estructura_github(estructura_actual, sha_actual)
-                if res.status_code in [200, 201]:
+               if res.status_code in [200, 201]:
+                    _sincronizar_estructura_en_memoria(estructura_actual)
                     st.success(f"✅ Contrato '{cont_final.strip()}' guardado en GitHub correctamente.")
                     st.rerun()
                 else:
@@ -429,6 +444,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                 del estructura_actual[alcance_final][sub_final][obra_final][cont_final]
                 res = guardar_estructura_github(estructura_actual, sha_actual)
                 if res.status_code in [200, 201]:
+                    _sincronizar_estructura_en_memoria(estructura_actual)
                     st.success(f"Contrato '{cont_final}' eliminado.")
                     st.rerun()
                 else:
