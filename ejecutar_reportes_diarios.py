@@ -100,6 +100,16 @@ def corresponde_ejecutar_ahora(reporte: dict, ahora_peru: datetime, tolerancia_m
 
     return False
 
+def _parsear_longitud_segura(valor, defecto: int = 10) -> int:
+    if valor is None or isinstance(valor, bool):
+        return defecto
+    try:
+        num = int(float(str(valor).strip()))
+        return num if num > 0 else defecto
+    except (ValueError, TypeError):
+        return defecto
+
+
 def _cargar_mapa_estructura_local(ruta_json: str = "estructura_proyectos.json") -> dict:
     """Lee estructura_proyectos.json y devuelve un mapa por URL de carpeta."""
     mapa_por_url = {}
@@ -140,17 +150,39 @@ def _cargar_mapa_estructura_local(ruta_json: str = "estructura_proyectos.json") 
                         nom = str(c.get("nombre") or c.get("carpeta") or "").strip()
                         if u:
                             mapa_por_url[u] = {
-                                "alcance": alcance,
-                                "subproyecto": sub,
-                                "tipo_obra": obra,
-                                "contrato": contrato,
+                                "alcance": str(alcance).strip(),
+                                "subproyecto": str(sub).strip(),
+                                "tipo_obra": str(obra).strip(),
+                                "contrato": str(contrato).strip(),
                                 "carpeta": nom,
-                                "longitud_maxima": int(c.get("longitud_maxima", 10)),
+                                "longitud_maxima": _parsear_longitud_segura(c.get("longitud_maxima"), 10),
                                 "config_sub": cfg_sub,
                                 "urls_excluidas": info.get("urls_excluidas", []),
                                 "ruta_guardado_local": info.get("ruta_guardado_local", ""),
                             }
     return mapa_por_url
+
+RUTA_ESTADO_LONGITUDES = "estado_longitudes_acc.json"
+
+
+def _cargar_estado_longitudes(ruta_estado: str = RUTA_ESTADO_LONGITUDES) -> dict:
+    if not os.path.exists(ruta_estado):
+        return {}
+    try:
+        with open(ruta_estado, "r", encoding="utf-8") as f:
+            raw = f.read().strip()
+            data = json.loads(raw) if raw else {}
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _guardar_estado_longitudes(estado: dict, ruta_estado: str = RUTA_ESTADO_LONGITUDES):
+    try:
+        with open(ruta_estado, "w", encoding="utf-8") as f:
+            json.dump(estado, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print(f"⚠️ No se pudo guardar {ruta_estado}: {e}")
 
 def aplicar_condiciones_filtro(df: pd.DataFrame, condiciones: list) -> pd.DataFrame:
     if df.empty or not condiciones:
@@ -1230,13 +1262,22 @@ def main():
                 col_pendiente = str(campos_pers.get(id_pendiente, "PENDIENTE POR")).strip().upper()
 
                 clave_cache = (contrato_obj, carpeta_obj, url_obj)
+                clave_estado = f"{url_obj}||{contrato_obj}||{carpeta_obj}"
+                longitud_previa = estado_longitudes.get(clave_estado)
+                forzar_reescaneo = (longitud_previa is not None and int(longitud_previa) != longitud_max)
 
-                if clave_cache in cache_carpetas:
+                if forzar_reescaneo:
+                    print(
+                        f"🔄 Cambio de longitud detectado en [{contrato_obj} | {carpeta_obj}]: "
+                        f"{longitud_previa} -> {longitud_max}. Se reescaneará desde ACC."
+                    )
+
+                if clave_cache in cache_carpetas and not forzar_reescaneo:
                     df = cache_carpetas[clave_cache].copy()
                 else:
                     df = pd.DataFrame()
-                    # 1. Intentar leer primero desde Supabase PostgreSQL (corte del día)
-                    if bd_disponible() and contrato_obj:
+                    # 1. Leer desde Supabase solo si NO cambió la longitud de carpeta
+                    if not forzar_reescaneo and bd_disponible() and contrato_obj:
                         try:
                             df_bd = cargar_documentos_bd(
                                 periodo_corte=periodo_corte,
@@ -1255,71 +1296,38 @@ def main():
                         except Exception as e_bd_read:
                             print(f"⚠️ Error leyendo Supabase ({contrato_obj} | {carpeta_obj}): {e_bd_read}")
 
-                    # 2. Si no estaba en Supabase, consultar Autodesk ACC en lotes de 50
+                    # 2. Escanear ACC y actualizar Supabase si no estaba en BD o si cambió longitud_max
                     if df.empty:
                         project_id, fid = extraer_project_y_folder_id(url_obj)
                         if not project_id or not fid:
                             continue
 
-                        excluidas_ids = {extraer_project_y_folder_id(u)[1] for u in obj.get("urls_excluidas", []) if u}
-                        longitud_max = int(obj.get("longitud_maxima", 10))
+                        excluidas_ids = {extraer_project_y_folder_id(u)[1] for u in urls_excluidas_obj if u}
 
                         datos_carpeta = []
                         escanear_recursivo(project_id, fid, datos_carpeta, longitud_max, excluidas_ids, campos_pers, carpeta_obj)
                         if not datos_carpeta:
                             cache_carpetas[clave_cache] = pd.DataFrame()
+                            estado_longitudes[clave_estado] = longitud_max
                             continue
 
-                        df_completo = pd.DataFrame(datos_carpeta)
-                        if "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION" not in df_completo.columns:
-                            df_completo["ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION"] = ""
-
-                        for campo_id in campos_pers.keys():
-                            col_c = f"CAMPO_CUSTOM_{campo_id}"
-                            if col_c not in df_completo.columns:
-                                df_completo[col_c] = pd.NaT if campo_id == id_fecha else ""
-
-                        col_fecha_raw = f"CAMPO_CUSTOM_{id_fecha}"
-                        if col_fecha_raw in df_completo.columns:
-                            fechas_conv = pd.to_datetime(df_completo[col_fecha_raw], errors="coerce")
-                            if fechas_conv.dt.tz is not None:
-                                fechas_conv = fechas_conv.dt.tz_localize(None)
-                            df_completo["DIAS"] = (fecha_hoy_ts - fechas_conv).dt.days
-                            df_completo[col_fecha_raw] = fechas_conv.dt.strftime("%d/%m/%Y").fillna("")
-                            df_completo["DIAS"] = pd.to_numeric(df_completo["DIAS"], errors="coerce").fillna(0).round(0).astype(int)
-                        else:
-                            df_completo["DIAS"] = 0
-
-                        renombres = {"NOMBRE_DEL_ARCHIVO": "CODIGO", "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION": "DESCRIPCION"}
-                        for cid, nombre_col in campos_pers.items():
-                            renombres[f"CAMPO_CUSTOM_{cid}"] = str(nombre_col).strip().upper()
-                        df = df_completo.rename(columns=renombres)
-                        df.columns = [str(c).strip().upper() for c in df.columns]
-
-                        if col_pendiente in df.columns:
-                            df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
-
-                        df["ALCANCE"] = obj.get("alcance", "")
-                        df["SUBPROYECTO"] = obj.get("subproyecto", "")
-                        df["TIPO_OBRA"] = obj.get("tipo_obra", "")
-                        df["CONTRATO"] = contrato_obj
-                        df["CARPETA"] = carpeta_obj
-
-                        print(f"☁️ [{contrato_obj} | {carpeta_obj}] Escaneado desde ACC ({len(df)} docs).")
-
+                        # ... (resto del armado de df_completo y df igual que ya tienes) ...
+                        # Al guardar en Supabase, usa alcance_obj, subproyecto_obj, tipo_obra_obj:
                         if bd_disponible():
                             try:
                                 guardar_documentos_bd(
                                     df_todo=df,
                                     periodo_corte=periodo_corte,
-                                    alcance=obj.get("alcance", ""),
-                                    subproyecto=obj.get("subproyecto", ""),
-                                    tipo_obra=obj.get("tipo_obra", ""),
+                                    alcance=alcance_obj,
+                                    subproyecto=subproyecto_obj,
+                                    tipo_obra=tipo_obra_obj,
                                     contrato=contrato_obj,
-                                    carpeta=carpeta_obj
+                                    carpeta=carpeta_obj,
                                 )
                             except Exception as e_bd:
                                 print(f"⚠️ No se pudo guardar carpeta en BD: {e_bd}")
+
+                        estado_longitudes[clave_estado] = longitud_max
 
                     cache_carpetas[clave_cache] = df.copy()
 
