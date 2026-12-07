@@ -7,6 +7,7 @@ import json
 GITHUB_REPO = "rcanov/dashboard-control-documentario"
 RUTA_ESTRUCTURA = "estructura_proyectos.json"
 
+
 def _sincronizar_estructura_en_memoria(nueva_estructura: dict):
     """Actualiza ESTRUCTURA_PROYECTOS in-place y limpia cachés/estados dependientes."""
     if isinstance(nueva_estructura, dict):
@@ -20,6 +21,7 @@ def _sincronizar_estructura_en_memoria(nueva_estructura: dict):
     st.session_state.pop("reporte_global_estados_df", None)
     st.session_state.pop("reporte_global_pendientes_df", None)
     st.session_state.pop("consolidado_resultado", None)
+
 
 def _obtener_github_token() -> str:
     try:
@@ -350,18 +352,18 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     df_carpetas_init = df_carpetas_init[["nombre", "url", "longitud_maxima"]]
 
     df_carpetas_edit = st.data_editor(
-    df_carpetas_init,
-    num_rows="dynamic",
-    use_container_width=True,
-    column_config={
-        "nombre": st.column_config.TextColumn("Nombre Carpeta / Pestaña", required=True),
-        "url": st.column_config.TextColumn("URL de Autodesk ACC", width="large", required=True),
-        "longitud_maxima": st.column_config.NumberColumn(
-            "Longitud Máx.", min_value=1, max_value=250, step=1, default=50
-        ),
-    },
-    key=f"editor_carpetas_{cont_final}",
-)
+        df_carpetas_init,
+        num_rows="dynamic",
+        use_container_width=True,
+        column_config={
+            "nombre": st.column_config.TextColumn("Nombre Carpeta / Pestaña", required=True),
+            "url": st.column_config.TextColumn("URL de Autodesk ACC", width="large", required=True),
+            "longitud_maxima": st.column_config.NumberColumn(
+                "Longitud Máx.", min_value=1, max_value=250, step=1, default=50
+            ),
+        },
+        key=f"editor_carpetas_{cont_final}",
+    )
 
     st.subheader("5. URLs Excluidas")
     urls_excl_raw = info_cont.get("urls_excluidas", [])
@@ -428,7 +430,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                 estructura_actual[alcance_final.strip()][sub_final.strip()][obra_final.strip()][cont_final.strip()] = datos_contrato
 
                 res = guardar_estructura_github(estructura_actual, sha_actual)
-               if res.status_code in [200, 201]:
+                if res.status_code in [200, 201]:
                     _sincronizar_estructura_en_memoria(estructura_actual)
                     st.success(f"✅ Contrato '{cont_final.strip()}' guardado en GitHub correctamente.")
                     st.rerun()
