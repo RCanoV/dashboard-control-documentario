@@ -1223,6 +1223,7 @@ def main():
 
 # Caché en memoria para no repetir consultas de la misma carpeta entre reportes
     cache_carpetas = {}
+    estado_longitudes = _cargar_estado_longitudes()
 
     for nombre_rep, cfg in plantillas.items():
         if objetivos_lista and nombre_rep not in objetivos_lista:
