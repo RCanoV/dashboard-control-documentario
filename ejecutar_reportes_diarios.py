@@ -100,6 +100,57 @@ def corresponde_ejecutar_ahora(reporte: dict, ahora_peru: datetime, tolerancia_m
 
     return False
 
+def _cargar_mapa_estructura_local(ruta_json: str = "estructura_proyectos.json") -> dict:
+    """Lee estructura_proyectos.json y devuelve un mapa por URL de carpeta."""
+    mapa_por_url = {}
+    if not os.path.exists(ruta_json):
+        return mapa_por_url
+
+    try:
+        with open(ruta_json, "r", encoding="utf-8") as f:
+            raw = f.read().strip()
+            est = json.loads(raw) if raw else {}
+    except Exception as e:
+        print(f"⚠️ No se pudo leer {ruta_json}: {e}")
+        return mapa_por_url
+
+    if not isinstance(est, dict):
+        return mapa_por_url
+
+    for alcance, subs in est.items():
+        if not isinstance(subs, dict):
+            continue
+        for sub, obras in subs.items():
+            if sub == "config" or not isinstance(obras, dict):
+                continue
+            cfg_sub = obras.get("config", {}) if isinstance(obras.get("config"), dict) else {}
+            for obra, contratos in obras.items():
+                if obra == "config" or not isinstance(contratos, dict):
+                    continue
+                for contrato, info in contratos.items():
+                    if not isinstance(info, dict):
+                        continue
+                    carpetas = info.get("carpetas_config") or info.get("carpetas") or []
+                    if not isinstance(carpetas, list):
+                        continue
+                    for c in carpetas:
+                        if not isinstance(c, dict):
+                            continue
+                        u = str(c.get("url", "")).strip()
+                        nom = str(c.get("nombre") or c.get("carpeta") or "").strip()
+                        if u:
+                            mapa_por_url[u] = {
+                                "alcance": alcance,
+                                "subproyecto": sub,
+                                "tipo_obra": obra,
+                                "contrato": contrato,
+                                "carpeta": nom,
+                                "longitud_maxima": int(c.get("longitud_maxima", 10)),
+                                "config_sub": cfg_sub,
+                                "urls_excluidas": info.get("urls_excluidas", []),
+                                "ruta_guardado_local": info.get("ruta_guardado_local", ""),
+                            }
+    return mapa_por_url
 
 def aplicar_condiciones_filtro(df: pd.DataFrame, condiciones: list) -> pd.DataFrame:
     if df.empty or not condiciones:
@@ -1159,15 +1210,23 @@ def main():
             hojas_info = []
             hojas_usadas = set()
             total_registros = 0
-
-            for obj in cfg.get("carpetas_seleccionadas", []):
+            mapa_estructura_url = _cargar_mapa_estructura_local("estructura_proyectos.json")
+           for obj in cfg.get("carpetas_seleccionadas", []):
                 url_obj = str(obj.get("url", "")).strip()
-                contrato_obj = str(obj.get("contrato", "")).strip()
-                carpeta_obj = str(obj.get("carpeta", "Raíz")).strip()
-                config_sub = obj.get("config_sub", {})
-                campos_pers = config_sub.get("campos_personalizados", {})
-                id_fecha = str(config_sub.get("id_campo_fecha", ""))
-                id_pendiente = str(config_sub.get("id_campo_pendiente", ""))
+                override_est = mapa_estructura_url.get(url_obj, {})
+
+                alcance_obj = str(override_est.get("alcance") or obj.get("alcance", "")).strip()
+                subproyecto_obj = str(override_est.get("subproyecto") or obj.get("subproyecto", "")).strip()
+                tipo_obra_obj = str(override_est.get("tipo_obra") or obj.get("tipo_obra", "")).strip()
+                contrato_obj = str(override_est.get("contrato") or obj.get("contrato", "")).strip()
+                carpeta_obj = str(override_est.get("carpeta") or obj.get("carpeta", "Raíz")).strip()
+                config_sub = override_est.get("config_sub") if isinstance(override_est.get("config_sub"), dict) else obj.get("config_sub", {})
+                urls_excluidas_obj = override_est.get("urls_excluidas") if "urls_excluidas" in override_est else obj.get("urls_excluidas", [])
+                longitud_max = int(override_est.get("longitud_maxima", obj.get("longitud_maxima", 10)))
+
+                campos_pers = config_sub.get("campos_personalizados", {}) if isinstance(config_sub, dict) else {}
+                id_fecha = str(config_sub.get("id_campo_fecha", "")) if isinstance(config_sub, dict) else ""
+                id_pendiente = str(config_sub.get("id_campo_pendiente", "")) if isinstance(config_sub, dict) else ""
                 col_pendiente = str(campos_pers.get(id_pendiente, "PENDIENTE POR")).strip().upper()
 
                 clave_cache = (contrato_obj, carpeta_obj, url_obj)
