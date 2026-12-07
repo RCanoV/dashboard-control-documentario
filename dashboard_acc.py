@@ -174,7 +174,7 @@ def listar_carpetas_de_estructura(estructura: dict) -> list[dict]:
                             continue
                         carp_nom = str(c.get("carpeta") or c.get("nombre") or "Carpeta").strip()
                         url_c = str(c.get("url", "")).strip()
-                        len_max = int(c.get("longitud_maxima", 10) or 10)
+                        len_max = int(c.get("longitud_maxima", 50) or 50)
                         items.append({
                             "etiqueta": f"{sub_nom} | {cont_nom} | {carp_nom}",
                             "alcance": alcance,
@@ -665,7 +665,7 @@ def _procesar_carpeta_config(
             project_id=project_id,
             folder_id=fid,
             lista_datos=datos_carpeta,
-            longitud_maxima=int(config_carpeta.get("longitud_maxima", 10)),
+            longitud_maxima=int(config_carpeta.get("longitud_maxima", 50)),
             ids_excluidos=ids_excluidos,
             campos_personalizados=campos_personalizados or {},
             ruta_actual=nombre_pestana,
