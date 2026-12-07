@@ -9945,10 +9945,12 @@
             "10:00"
         ],
         "para": [
-            "rcano@shp.pe"
+            "myaranga@shp.pe",
+            "practicantediseno@shp.pe"
         ],
         "cc": [
-            "rcano@shp.pe"
+            "rcano@shp.pe",
+            "jcornejo@shp.pe"
         ],
         "asunto": "Reporte - {nombre_reporte} ({fecha})",
         "cuerpo": "Estimado Mauro:\n\nSe adjunta Reporte PENDIENTES POR SHP:",
