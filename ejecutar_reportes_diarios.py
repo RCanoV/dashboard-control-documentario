@@ -1243,7 +1243,7 @@ def main():
             hojas_usadas = set()
             total_registros = 0
             mapa_estructura_url = _cargar_mapa_estructura_local("estructura_proyectos.json")
-           for obj in cfg.get("carpetas_seleccionadas", []):
+      for obj in cfg.get("carpetas_seleccionadas", []):
                 url_obj = str(obj.get("url", "")).strip()
                 override_est = mapa_estructura_url.get(url_obj, {})
 
@@ -1311,8 +1311,46 @@ def main():
                             estado_longitudes[clave_estado] = longitud_max
                             continue
 
-                        # ... (resto del armado de df_completo y df igual que ya tienes) ...
-                        # Al guardar en Supabase, usa alcance_obj, subproyecto_obj, tipo_obra_obj:
+                        df_completo = pd.DataFrame(datos_carpeta)
+                        if "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION" not in df_completo.columns:
+                            df_completo["ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION"] = ""
+
+                        for campo_id in campos_pers.keys():
+                            col_c = f"CAMPO_CUSTOM_{campo_id}"
+                            if col_c not in df_completo.columns:
+                                df_completo[col_c] = pd.NaT if campo_id == id_fecha else ""
+
+                        col_fecha_raw = f"CAMPO_CUSTOM_{id_fecha}"
+                        if col_fecha_raw in df_completo.columns:
+                            fechas_conv = pd.to_datetime(df_completo[col_fecha_raw], errors="coerce")
+                            if fechas_conv.dt.tz is not None:
+                                fechas_conv = fechas_conv.dt.tz_localize(None)
+                            df_completo["DIAS"] = (fecha_hoy_ts - fechas_conv).dt.days
+                            df_completo[col_fecha_raw] = fechas_conv.dt.strftime("%d/%m/%Y").fillna("")
+                            df_completo["DIAS"] = pd.to_numeric(df_completo["DIAS"], errors="coerce").fillna(0).round(0).astype(int)
+                        else:
+                            df_completo["DIAS"] = 0
+
+                        renombres = {
+                            "NOMBRE_DEL_ARCHIVO": "CODIGO",
+                            "ITEM_ATTRIBUTES_EXTENSION_DATA_DESCRIPTION": "DESCRIPCION",
+                        }
+                        for cid, nombre_col in campos_pers.items():
+                            renombres[f"CAMPO_CUSTOM_{cid}"] = str(nombre_col).strip().upper()
+                        df = df_completo.rename(columns=renombres)
+                        df.columns = [str(c).strip().upper() for c in df.columns]
+
+                        if col_pendiente in df.columns:
+                            df.loc[df[col_pendiente].astype(str).str.strip().str.upper() == "CERRADO", "DIAS"] = 0
+
+                        df["ALCANCE"] = alcance_obj
+                        df["SUBPROYECTO"] = subproyecto_obj
+                        df["TIPO_OBRA"] = tipo_obra_obj
+                        df["CONTRATO"] = contrato_obj
+                        df["CARPETA"] = carpeta_obj
+
+                        print(f"☁️ [{contrato_obj} | {carpeta_obj}] Escaneado desde ACC ({len(df)} docs).")
+
                         if bd_disponible():
                             try:
                                 guardar_documentos_bd(
@@ -1357,9 +1395,9 @@ def main():
                     "col_pendiente": col_pendiente,
                     "metadatos": {
                         "fecha": fecha_hora_str,
-                        "alcance": obj.get("alcance", ""),
-                        "subproyecto": obj.get("subproyecto", ""),
-                        "tipo_obra": obj.get("tipo_obra", ""),
+                        "alcance": alcance_obj,
+                        "subproyecto": subproyecto_obj,
+                        "tipo_obra": tipo_obra_obj,
                         "contrato": contrato_obj,
                         "carpeta": carpeta_obj,
                     }
@@ -1398,6 +1436,8 @@ def main():
         except Exception as e:
             print(f"❌ Error procesando o enviando el reporte '{nombre_rep}': {e}")
             continue
+
+    _guardar_estado_longitudes(estado_longitudes)
 
 
 if __name__ == "__main__":
