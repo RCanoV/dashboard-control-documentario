@@ -1221,7 +1221,7 @@ def main():
     reporte_objetivo = os.getenv("REPORTE_OBJETIVO", "").strip()
     objetivos_lista = [r.strip() for r in reporte_objetivo.split(";") if r.strip()]
 
-    # Caché en memoria para no repetir consultas de la misma carpeta entre reportes
+# Caché en memoria para no repetir consultas de la misma carpeta entre reportes
     cache_carpetas = {}
 
     for nombre_rep, cfg in plantillas.items():
@@ -1243,7 +1243,8 @@ def main():
             hojas_usadas = set()
             total_registros = 0
             mapa_estructura_url = _cargar_mapa_estructura_local("estructura_proyectos.json")
-      for obj in cfg.get("carpetas_seleccionadas", []):
+
+            for obj in cfg.get("carpetas_seleccionadas", []):
                 url_obj = str(obj.get("url", "")).strip()
                 override_est = mapa_estructura_url.get(url_obj, {})
 
