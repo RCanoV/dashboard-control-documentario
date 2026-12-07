@@ -350,16 +350,18 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     df_carpetas_init = df_carpetas_init[["nombre", "url", "longitud_maxima"]]
 
     df_carpetas_edit = st.data_editor(
-        df_carpetas_init,
-        num_rows="dynamic",
-        use_container_width=True,
-        column_config={
-            "nombre": st.column_config.TextColumn("Nombre Carpeta / Pestaña", required=True),
-            "url": st.column_config.TextColumn("URL de Autodesk ACC", width="large", required=True),
-            "longitud_maxima": st.column_config.NumberColumn("Longitud Máx.", min_value=1, max_value=100, step=1, default=10),
-        },
-        key=f"editor_carpetas_{cont_final}",
-    )
+    df_carpetas_init,
+    num_rows="dynamic",
+    use_container_width=True,
+    column_config={
+        "nombre": st.column_config.TextColumn("Nombre Carpeta / Pestaña", required=True),
+        "url": st.column_config.TextColumn("URL de Autodesk ACC", width="large", required=True),
+        "longitud_maxima": st.column_config.NumberColumn(
+            "Longitud Máx.", min_value=1, max_value=250, step=1, default=50
+        ),
+    },
+    key=f"editor_carpetas_{cont_final}",
+)
 
     st.subheader("5. URLs Excluidas")
     urls_excl_raw = info_cont.get("urls_excluidas", [])
