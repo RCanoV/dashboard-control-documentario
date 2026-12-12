@@ -750,63 +750,87 @@ def color_barra_responsable(valor: str) -> str:
     return "#6c757d"
 
 
-def renderizar_grafico_avance_revisiones(df_rev_res: pd.DataFrame, clave_unica: str, titulo: str = "📐 Avance Físico por Revisiones"):
+def renderizar_grafico_avance_revisiones(
+    df_rev_res: pd.DataFrame,
+    clave_unica: str,
+    titulo: str = "📐 Avance Físico por Revisiones y Carpeta",
+):
     if df_rev_res is None or df_rev_res.empty:
         return
 
-    df_graf = df_rev_res[
-        ~df_rev_res["CATEGORÍA DE REVISIÓN"].str.startswith("TOTAL BASE", na=False)
-    ].copy()
+    df_graf = df_rev_res[df_rev_res["CARPETA"] != "TOTAL GENERAL"].copy()
     if df_graf.empty:
         return
 
-    mapa_etiquetas = {
-        "Revisión Literal (A, B, C...)": "Literal (65%)",
-        "Revisión Numérica Abierta (0, 1, 2...)": "Numérica Abierta (95%)",
-        "Revisión Numérica Cerrada (0, 1, 2... - CERRADO)": "Numérica Cerrada (100%)",
-        "Sin Revisión Definida": "Sin Revisión (0%)",
-        "No Recibidos (Faltantes vs. Entregables)": "No Recibidos (0%)",
-        "Excluidos del Avance (Anulados / Rechazados)": "Excluidos (N/A)",
-    }
-    mapa_colores = {
-        "Literal (65%)": "#f59e0b",
-        "Numérica Abierta (95%)": "#3b82f6",
-        "Numérica Cerrada (100%)": "#10b981",
-        "Sin Revisión (0%)": "#9ca3af",
-        "No Recibidos (0%)": "#94a3b8",
-        "Excluidos (N/A)": "#6b7280",
-    }
+    if len(df_graf) > 1:
+        cols_stack = ["LITERAL (65%)", "NUM. ABIERTA (95%)", "NUM. CERRADA (100%)", "NO RECIBIDOS (0%)", "EXCLUIDOS (N/A)"]
+        cols_presentes = [c for c in cols_stack if c in df_graf.columns and df_graf[c].sum() > 0]
+        if not cols_presentes:
+            cols_presentes = ["LITERAL (65%)", "NUM. ABIERTA (95%)", "NUM. CERRADA (100%)"]
 
-    df_graf["CATEGORIA_CORTA"] = df_graf["CATEGORÍA DE REVISIÓN"].map(
-        lambda x: mapa_etiquetas.get(x, x)
-    )
-    df_graf["TEXTO_BARRA"] = df_graf.apply(
-        lambda r: (
-            f"{int(r['DOCUMENTOS'])} docs (N/A)"
-            if pd.isna(r["AVANCE PONDERADO (%)"])
-            else f"{int(r['DOCUMENTOS'])} docs ({float(r['AVANCE PONDERADO (%)']):.1f}%)"
-        ),
-        axis=1,
-    )
+        fig_rev = px.bar(
+            df_graf,
+            x="CARPETA",
+            y=cols_presentes,
+            barmode="stack",
+            color_discrete_map={
+                "LITERAL (65%)": "#f59e0b",
+                "NUM. ABIERTA (95%)": "#3b82f6",
+                "NUM. CERRADA (100%)": "#10b981",
+                "NO RECIBIDOS (0%)": "#94a3b8",
+                "EXCLUIDOS (N/A)": "#6b7280",
+            },
+            title=titulo,
+        )
+        totales_barra = df_graf[cols_presentes].sum(axis=1)
+        for idx_r, (_, r) in enumerate(df_graf.iterrows()):
+            fig_rev.add_annotation(
+                x=r["CARPETA"],
+                y=totales_barra.iloc[idx_r],
+                text=f"<b>{float(r['AVANCE FÍSICO (%)']):.1f}%</b>",
+                showarrow=False,
+                yshift=10,
+                font=dict(size=10, color="#1A365D"),
+            )
+        fig_rev.update_layout(
+            height=340,
+            margin=dict(l=10, r=10, t=45, b=10),
+            xaxis_title="",
+            yaxis_title="Documentos",
+            legend_title_text="",
+        )
+        st.plotly_chart(fig_rev, width="stretch", key=f"graf_rev_{clave_unica}")
+    else:
+        fila = df_graf.iloc[0]
+        datos_unicos = [
+            {"TIPO": "Literal (65%)", "DOCS": int(fila["LITERAL (65%)"]), "COLOR": "#f59e0b"},
+            {"TIPO": "Num. Abierta (95%)", "DOCS": int(fila["NUM. ABIERTA (95%)"]), "COLOR": "#3b82f6"},
+            {"TIPO": "Num. Cerrada (100%)", "DOCS": int(fila["NUM. CERRADA (100%)"]), "COLOR": "#10b981"},
+        ]
+        if int(fila.get("NO RECIBIDOS (0%)", 0)) > 0:
+            datos_unicos.append({"TIPO": "No Recibidos (0%)", "DOCS": int(fila["NO RECIBIDOS (0%)"]), "COLOR": "#94a3b8"})
+        if int(fila.get("EXCLUIDOS (N/A)", 0)) > 0:
+            datos_unicos.append({"TIPO": "Excluidos (N/A)", "DOCS": int(fila["EXCLUIDOS (N/A)"]), "COLOR": "#6b7280"})
 
-    fig_rev = px.bar(
-        df_graf,
-        x="CATEGORIA_CORTA",
-        y="DOCUMENTOS",
-        color="CATEGORIA_CORTA",
-        color_discrete_map=mapa_colores,
-        text="TEXTO_BARRA",
-        title=titulo,
-    )
-    fig_rev.update_traces(textposition="outside")
-    fig_rev.update_layout(
-        showlegend=False,
-        height=340,
-        margin=dict(l=10, r=10, t=45, b=10),
-        xaxis_title="",
-        yaxis_title="Cantidad de Documentos",
-    )
-    st.plotly_chart(fig_rev, width="stretch", key=f"graf_rev_{clave_unica}")
+        df_u = pd.DataFrame(datos_unicos)
+        fig_u = px.bar(
+            df_u,
+            x="TIPO",
+            y="DOCS",
+            color="TIPO",
+            color_discrete_map={d["TIPO"]: d["COLOR"] for d in datos_unicos},
+            text="DOCS",
+            title=f"{titulo} ({float(fila['AVANCE FÍSICO (%)']):.1f}%)",
+        )
+        fig_u.update_traces(textposition="outside")
+        fig_u.update_layout(
+            showlegend=False,
+            height=340,
+            margin=dict(l=10, r=10, t=45, b=10),
+            xaxis_title="",
+            yaxis_title="Documentos",
+        )
+        st.plotly_chart(fig_u, width="stretch", key=f"graf_rev_{clave_unica}")
 
 
 def renderizar_graficos_carpeta(
@@ -814,6 +838,7 @@ def renderizar_graficos_carpeta(
     col_pendiente: str,
     nombre_carpeta: str,
     no_recibidos_extra: int = 0,
+    df_rev_precalc: pd.DataFrame | None = None,
 ):
     n_norec = max(0, int(no_recibidos_extra or 0))
     if (df_t is None or df_t.empty) and n_norec == 0:
@@ -878,7 +903,11 @@ def renderizar_graficos_carpeta(
             st.plotly_chart(fig_e, width="stretch", key=f"graf_est_{nombre_carpeta}")
 
     with g3:
-        df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente, no_recibidos_extra=n_norec)
+        df_rev_res = (
+            df_rev_precalc
+            if df_rev_precalc is not None
+            else construir_resumen_avance_revisiones(df_t, col_pendiente, no_recibidos_extra=n_norec)
+        )
         renderizar_grafico_avance_revisiones(
             df_rev_res,
             clave_unica=f"carp_{nombre_carpeta}",
@@ -1125,7 +1154,6 @@ def exportar_reporte_ejecutivo_pdf(
     metadata: dict,
     ruta_logo: str,
 ) -> bytes:
-    """Genera el Reporte Ejecutivo Gerencial en PDF con carátula global y secciones jerárquicas."""
     def _pie_pagina(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 8.5)
@@ -1175,15 +1203,15 @@ def exportar_reporte_ejecutivo_pdf(
     )
     st_hdr = ParagraphStyle(
         "HdrEj", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=7.0, leading=8.8, textColor=colors.whitesmoke,
+        fontSize=6.8, leading=8.5, textColor=colors.whitesmoke,
     )
     st_cell = ParagraphStyle(
         "CellEj", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=7.0, leading=8.8, textColor=colors.HexColor("#1A202C"),
+        fontSize=6.8, leading=8.5, textColor=colors.HexColor("#1A202C"),
     )
     st_cell_sm = ParagraphStyle(
         "CellEjSm", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=6.6, leading=8.2, textColor=colors.HexColor("#1A202C"),
+        fontSize=6.4, leading=8.0, textColor=colors.HexColor("#1A202C"),
     )
     st_kpi_lbl = ParagraphStyle(
         "KpiLbl", parent=styles["Normal"], fontName="Helvetica-Bold",
@@ -1197,7 +1225,7 @@ def exportar_reporte_ejecutivo_pdf(
             spaceBefore=5, spaceAfter=3,
         )
 
-    def _st_cell_bold(paleta: dict, size: float = 7.0):
+    def _st_cell_bold(paleta: dict, size: float = 6.8):
         return ParagraphStyle(
             f"CBold_{paleta['primario']}_{size}", parent=styles["Normal"], fontName="Helvetica-Bold",
             fontSize=size, leading=size + 2, textColor=colors.HexColor(paleta["primario"]),
@@ -1485,23 +1513,39 @@ def exportar_reporte_ejecutivo_pdf(
         st_sec = _st_seccion(paleta)
         st_cb = _st_cell_bold(paleta)
         nrec_sub = int(df_sub["NO RECIBIDOS"].sum()) if ("NO RECIBIDOS" in df_sub.columns and not df_sub.empty) else 0
+        ent_map_sub = {}
+        if not df_sub.empty and "CARPETA" in df_sub.columns and "NO RECIBIDOS" in df_sub.columns:
+            for c_n, g_c in df_sub.groupby("CARPETA"):
+                nr_c = int(g_c["NO RECIBIDOS"].sum())
+                if nr_c > 0:
+                    ent_map_sub[c_n] = int(g_c["TOTAL"].sum() - g_c["ANULADOS"].sum())
 
-        df_rev = construir_resumen_avance_revisiones(df_docs_sub, no_recibidos_extra=nrec_sub)
+        df_rev = construir_resumen_avance_revisiones(
+            df_docs_sub,
+            no_recibidos_extra=nrec_sub,
+            entregables_por_carpeta=ent_map_sub,
+        )
         if df_rev is None or df_rev.empty:
             t_rev = Paragraph("Sin datos de revisiones.", st_cell)
         else:
-            mat_r = [[Paragraph(h, st_hdr) for h in ["CATEGORÍA DE REVISIÓN", "PESO", "DOCS", "AV. POND."]]]
+            mat_r = [[Paragraph(h, st_hdr) for h in ["CARPETA", "LIT.", "N.AB", "N.CE", "N.REC", "AV.FÍS", "EXCL."]]]
             for _, r in df_rev.iterrows():
-                av_str = "N/A" if pd.isna(r["AVANCE PONDERADO (%)"]) else f"{float(r['AVANCE PONDERADO (%)']):.1f}%"
-                es_tot = str(r["CATEGORÍA DE REVISIÓN"]).startswith("TOTAL BASE")
+                es_tot = str(r["CARPETA"]) == "TOTAL GENERAL"
                 st_usar = st_cb if es_tot else st_cell_sm
                 mat_r.append([
-                    Paragraph(_esc(r["CATEGORÍA DE REVISIÓN"]), st_usar),
-                    Paragraph(_esc(r["PESO UNITARIO"]), st_usar),
-                    Paragraph(f"{int(r['DOCUMENTOS']):,}", st_usar),
-                    Paragraph(av_str, st_usar),
+                    Paragraph(_esc(r["CARPETA"]), st_usar),
+                    Paragraph(f"{int(r['LITERAL (65%)']):,}", st_usar),
+                    Paragraph(f"{int(r['NUM. ABIERTA (95%)']):,}", st_usar),
+                    Paragraph(f"{int(r['NUM. CERRADA (100%)']):,}", st_usar),
+                    Paragraph(f"{int(r['NO RECIBIDOS (0%)']):,}", st_usar),
+                    Paragraph(f"{float(r['AVANCE FÍSICO (%)']):.1f}%", st_usar),
+                    Paragraph(f"{int(r['EXCLUIDOS (N/A)']):,}", st_usar),
                 ])
-            t_rev = Table(mat_r, repeatRows=1, colWidths=[ancho_lado * 0.52, ancho_lado * 0.14, ancho_lado * 0.16, ancho_lado * 0.18])
+            t_rev = Table(
+                mat_r,
+                repeatRows=1,
+                colWidths=[ancho_lado * 0.30, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.15, ancho_lado * 0.11],
+            )
             t_rev.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
@@ -1534,7 +1578,7 @@ def exportar_reporte_ejecutivo_pdf(
 
         cont = Table(
             [
-                [Paragraph("AVANCE FÍSICO POR REVISIONES", st_sec), Paragraph("RESUMEN POR ESTADO DOCUMENTARIO", st_sec)],
+                [Paragraph("AVANCE FÍSICO POR REVISIONES (CARPETA)", st_sec), Paragraph("RESUMEN POR ESTADO DOCUMENTARIO", st_sec)],
                 [t_rev, t_est],
             ],
             colWidths=[ancho_lado + 8, ancho_lado + 8],
@@ -1814,6 +1858,7 @@ def _render_vista_carpeta(
     contrato_sel: str,
     metadata_base: dict,
     cantidad_entregables: int = 0,
+    entregables_por_carpeta: dict | None = None,
 ):
     if diag_carp:
         st.caption(f"Fuente: {diag_carp}")
@@ -1833,17 +1878,25 @@ def _render_vista_carpeta(
     if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos"):
         st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
 
-    renderizar_graficos_carpeta(df_t, col_pendiente, nombre_carpeta, no_recibidos_extra=no_rec)
+    ent_map_local = entregables_por_carpeta or ({nombre_carpeta: cantidad_entregables} if cantidad_entregables > 0 else {})
+    df_rev_res = construir_resumen_avance_revisiones(
+        df_t,
+        col_pendiente,
+        no_recibidos_extra=no_rec,
+        entregables_por_carpeta=ent_map_local,
+    )
 
-    col_res1, col_res2 = st.columns(2)
+    renderizar_graficos_carpeta(df_t, col_pendiente, nombre_carpeta, no_recibidos_extra=no_rec, df_rev_precalc=df_rev_res)
+
+    col_res1, col_res2 = st.columns([1.45, 1.0])
     with col_res1:
-        with st.expander("📐 Cuadro Resumen de Avance Físico por Revisiones", expanded=True):
-            df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente, no_recibidos_extra=no_rec)
-            df_rev_vis = df_rev_res.copy()
-            df_rev_vis["AVANCE PONDERADO (%)"] = df_rev_vis["AVANCE PONDERADO (%)"].apply(
-                lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
+        with st.expander("📐 Cuadro Resumen de Avance Físico por Revisiones (por Carpeta)", expanded=True):
+            st.dataframe(
+                df_rev_res,
+                width="stretch",
+                hide_index=True,
+                column_config=obtener_config_columnas_porcentaje(df_rev_res),
             )
-            st.dataframe(df_rev_vis, width="stretch", hide_index=True)
 
     with col_res2:
         with st.expander("📌 Tabla Resumen por Estado del Documento", expanded=True):
@@ -2116,8 +2169,11 @@ if modo_vista == "📁 Detalle de Contrato":
         nombres_cierre = [k for k, g in grupos_carpetas.items() if g == "CIERRE DOCUMENTAL"]
         nombres_todas = list(datos_vista.keys())
 
+        # Solo muestra pestaña consolidada "Cierre Documental" si hay 2 o más carpetas de cierre
+        mostrar_tab_cierre_consolidado = len(nombres_cierre) > 1
+
         etiquetas_tabs = ["📂 Todas las Carpetas"]
-        if nombres_cierre:
+        if mostrar_tab_cierre_consolidado:
             etiquetas_tabs.append("🏁 Cierre Documental")
         etiquetas_tabs += [f"📂 {k}" for k in nombres_operativas]
         etiquetas_tabs += [f"🏁 {k}" for k in nombres_cierre]
@@ -2138,10 +2194,15 @@ if modo_vista == "📁 Detalle de Contrato":
                 dfs_v_all, dfs_t_all = [], []
                 filas_res_carp_contrato = []
                 total_entregables_sel = 0
+                ent_map_sel = {}
                 for nom_c in carpetas_sel_todas:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
+                    if not df_ti.empty and "CARPETA" not in df_ti.columns:
+                        df_ti["CARPETA"] = nom_c
                     cant_ent_c = entregables_carpetas.get(nom_c, 0)
+                    if cant_ent_c > 0:
+                        ent_map_sel[nom_c] = cant_ent_c
                     rk_c = construir_resumen_carpeta(df_ti, col_pendiente, cantidad_entregables=cant_ent_c)
                     total_entregables_sel += (rk_c["TOTAL"] - rk_c["ANULADOS"])
 
@@ -2178,17 +2239,23 @@ if modo_vista == "📁 Detalle de Contrato":
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
                     cantidad_entregables=total_entregables_sel,
+                    entregables_por_carpeta=ent_map_sel,
                 )
         idx_tab += 1
 
-        if nombres_cierre:
+        if mostrar_tab_cierre_consolidado:
             with pestanas[idx_tab]:
                 dfs_v_cie, dfs_t_cie = [], []
                 total_ent_cierre = 0
+                ent_map_cierre = {}
                 for nom_c in nombres_cierre:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
+                    if not df_ti.empty and "CARPETA" not in df_ti.columns:
+                        df_ti["CARPETA"] = nom_c
                     cant_ent_c = entregables_carpetas.get(nom_c, 0)
+                    if cant_ent_c > 0:
+                        ent_map_cierre[nom_c] = cant_ent_c
                     rk_c = construir_resumen_carpeta(df_ti, col_pendiente, cantidad_entregables=cant_ent_c)
                     total_ent_cierre += (rk_c["TOTAL"] - rk_c["ANULADOS"])
                     if not df_vi.empty:
@@ -2208,15 +2275,19 @@ if modo_vista == "📁 Detalle de Contrato":
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
                     cantidad_entregables=total_ent_cierre,
+                    entregables_por_carpeta=ent_map_cierre,
                 )
             idx_tab += 1
 
         for nombre_carpeta in (nombres_operativas + nombres_cierre):
             with pestanas[idx_tab]:
+                df_ti_ind = normalizar_columnas_mayusculas(datos_completos.get(nombre_carpeta, datos_vista[nombre_carpeta]))
+                if not df_ti_ind.empty and "CARPETA" not in df_ti_ind.columns:
+                    df_ti_ind["CARPETA"] = nombre_carpeta
                 _render_vista_carpeta(
                     nombre_carpeta=nombre_carpeta,
                     df_c=datos_vista[nombre_carpeta],
-                    df_t=datos_completos.get(nombre_carpeta, datos_vista[nombre_carpeta]),
+                    df_t=df_ti_ind,
                     col_pendiente=col_pendiente,
                     diag_carp=diagnosticos.get(nombre_carpeta, ""),
                     contrato_sel=contrato_sel,
@@ -2281,6 +2352,7 @@ elif modo_vista == "🗂️ Consolidado":
             filas_detalle = []
             dfs_todos_cons = []
             total_norec_cons = 0
+            ent_map_cons = {}
 
             for idx, c_ctx in enumerate(contratos_a_consolidar, start=1):
                 c_nom = c_ctx["_contrato"]
@@ -2295,8 +2367,12 @@ elif modo_vista == "🗂️ Consolidado":
                 for carp_nom, df_full in res_c.get("datos_completos", {}).items():
                     df_full_u = normalizar_columnas_mayusculas(df_full) if df_full is not None else pd.DataFrame()
                     if not df_full_u.empty:
+                        df_full_u["CARPETA"] = carp_nom
                         dfs_todos_cons.append(df_full_u)
-                    rk = construir_resumen_carpeta(df_full_u, cp, cantidad_entregables=ents_c.get(carp_nom, 0))
+                    cant_ec = ents_c.get(carp_nom, 0)
+                    if cant_ec > 0:
+                        ent_map_cons[carp_nom] = ent_map_cons.get(carp_nom, 0) + cant_ec
+                    rk = construir_resumen_carpeta(df_full_u, cp, cantidad_entregables=cant_ec)
                     total_norec_cons += rk["NO RECIBIDOS"]
                     meta_fila = {
                         "ALCANCE": c_ctx["_alcance"],
@@ -2330,7 +2406,11 @@ elif modo_vista == "🗂️ Consolidado":
             st.session_state["consolidado_resultado"] = {
                 "df_agrupado": pd.DataFrame(filas_agrupadas),
                 "df_detalle": pd.DataFrame(filas_detalle),
-                "df_revisiones": construir_resumen_avance_revisiones(df_todos_comb, no_recibidos_extra=total_norec_cons),
+                "df_revisiones": construir_resumen_avance_revisiones(
+                    df_todos_comb,
+                    no_recibidos_extra=total_norec_cons,
+                    entregables_por_carpeta=ent_map_cons,
+                ),
                 "agrupar_por": agrupar_por,
                 "meta": {
                     "fecha": fecha_export_str,
@@ -2359,9 +2439,10 @@ elif modo_vista == "🗂️ Consolidado":
         av_doc_s = round((cer_s / base_doc_s * 100), 1) if base_doc_s > 0 else 0.0
         av_s = 0.0
         if not df_rev_cons.empty:
-            fila_tot_rev = df_rev_cons[df_rev_cons["CATEGORÍA DE REVISIÓN"] == "TOTAL BASE CÁLCULO (VÁLIDOS)"]
-            if not fila_tot_rev.empty:
-                av_s = float(fila_tot_rev["AVANCE PONDERADO (%)"].iloc[0])
+            fila_tot_rev = df_rev_cons[df_rev_cons["CARPETA"] == "TOTAL GENERAL"]
+            if fila_tot_rev.empty:
+                fila_tot_rev = df_rev_cons
+            av_s = float(fila_tot_rev["AVANCE FÍSICO (%)"].iloc[0])
 
         ks1, ks2, ks3, ks4, ks5, ks6, ks7 = st.columns(7)
         ks1.metric("📄 Total", tot_s)
@@ -2373,12 +2454,13 @@ elif modo_vista == "🗂️ Consolidado":
         ks7.metric("📈 Avance Físico", f"{av_s:.1f}%")
 
         if not df_rev_cons.empty:
-            with st.expander("📐 Cuadro Resumen Consolidado de Avance Físico por Revisiones", expanded=True):
-                df_rev_vis = df_rev_cons.copy()
-                df_rev_vis["AVANCE PONDERADO (%)"] = df_rev_vis["AVANCE PONDERADO (%)"].apply(
-                    lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
+            with st.expander("📐 Cuadro Resumen Consolidado de Avance Físico por Revisiones (por Carpeta)", expanded=True):
+                st.dataframe(
+                    df_rev_cons,
+                    width="stretch",
+                    hide_index=True,
+                    column_config=obtener_config_columnas_porcentaje(df_rev_cons),
                 )
-                st.dataframe(df_rev_vis, width="stretch", hide_index=True)
 
         gc1, gc2 = st.columns(2)
         with gc1:
@@ -2445,7 +2527,7 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v6"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v7"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -2557,7 +2639,17 @@ elif modo_vista == "🌐 Reporte Global":
                 df_docs_f = df_docs_f[df_docs_f["CARPETA"].isin(f_carp)]
 
         no_rec_glob = int(df_glob["NO RECIBIDOS"].sum()) if (not df_glob.empty and "NO RECIBIDOS" in df_glob.columns) else 0
-        df_rev_glob = construir_resumen_avance_revisiones(df_docs_f, no_recibidos_extra=no_rec_glob)
+        ent_map_glob = {}
+        if not df_glob.empty:
+            for c_n, g_c in df_glob.groupby("CARPETA"):
+                if int(g_c["NO RECIBIDOS"].sum()) > 0:
+                    ent_map_glob[c_n] = int(g_c["TOTAL"].sum() - g_c["ANULADOS"].sum())
+
+        df_rev_glob = construir_resumen_avance_revisiones(
+            df_docs_f,
+            no_recibidos_extra=no_rec_glob,
+            entregables_por_carpeta=ent_map_glob,
+        )
 
         if df_glob.empty:
             st.warning("No hay registros para los filtros seleccionados.")
@@ -2570,9 +2662,10 @@ elif modo_vista == "🌐 Reporte Global":
             av_doc_g = round((cer_g / base_doc_g * 100), 1) if base_doc_g > 0 else 0.0
             av_g = 0.0
             if not df_rev_glob.empty:
-                fila_t = df_rev_glob[df_rev_glob["CATEGORÍA DE REVISIÓN"] == "TOTAL BASE CÁLCULO (VÁLIDOS)"]
-                if not fila_t.empty:
-                    av_g = float(fila_t["AVANCE PONDERADO (%)"].iloc[0])
+                fila_t = df_rev_glob[df_rev_glob["CARPETA"] == "TOTAL GENERAL"]
+                if fila_t.empty:
+                    fila_t = df_rev_glob
+                av_g = float(fila_t["AVANCE FÍSICO (%)"].iloc[0])
 
             kg1, kg2, kg3, kg4, kg5, kg6, kg7 = st.columns(7)
             kg1.metric("📄 Total Global", tot_g)
@@ -2606,16 +2699,17 @@ elif modo_vista == "🌐 Reporte Global":
                 renderizar_grafico_avance_revisiones(
                     df_rev_glob,
                     clave_unica="global_rev",
-                    titulo="📐 Avance Físico Global por Revisiones",
+                    titulo="📐 Avance Físico Global por Revisiones (por Carpeta)",
                 )
 
             if not df_rev_glob.empty:
-                with st.expander("📐 Cuadro Resumen Global de Avance Físico por Revisiones", expanded=True):
-                    df_rev_g_vis = df_rev_glob.copy()
-                    df_rev_g_vis["AVANCE PONDERADO (%)"] = df_rev_g_vis["AVANCE PONDERADO (%)"].apply(
-                        lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
+                with st.expander("📐 Cuadro Resumen Global de Avance Físico por Revisiones (por Carpeta)", expanded=True):
+                    st.dataframe(
+                        df_rev_glob,
+                        width="stretch",
+                        hide_index=True,
+                        column_config=obtener_config_columnas_porcentaje(df_rev_glob),
                     )
-                    st.dataframe(df_rev_g_vis, width="stretch", hide_index=True)
 
             df_glob_tabular = formatear_tabla_tabular(
                 df_glob,
