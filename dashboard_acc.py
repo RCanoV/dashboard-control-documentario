@@ -1,13 +1,9 @@
 import os
 import re
-import json
 import time
-import urllib.parse
 from io import BytesIO
-from datetime import datetime, timedelta, timezone
 
 import streamlit as st
-import requests
 import pandas as pd
 import numpy as np
 import plotly.express as px
@@ -22,9 +18,21 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
 from reportlab.platypus import Image as RLImage
 
+from modulo_acc import (
+    ORDEN_COLUMNAS_DASHBOARD,
+    obtener_hora_peru,
+    obtener_periodo_actual,
+    asegurar_token_acc,
+    extraer_project_y_folder_id,
+    escanear_recursivo_acc,
+    resolver_col_pendiente,
+    obtener_mascara_anulados_o_rechazados,
+    obtener_mascara_cerrados,
+    enriquecer_df_avance_y_dias,
+    construir_resumen_avance_revisiones,
+)
 from modulo_estructura_proyectos import (
     ESTRUCTURA_PROYECTOS,
-    _SHA_INICIAL,
     obtener_subproyectos,
     obtener_tipos_obra,
     obtener_contratos,
@@ -35,11 +43,17 @@ from modulo_estructura_proyectos import (
 from modulo_formulario_reportes import mostrar_formulario_reportes
 
 try:
-    from modulo_bd import bd_disponible, guardar_documentos_bd, cargar_documentos_bd
+    from modulo_bd import (
+        bd_disponible,
+        guardar_documentos_bd,
+        cargar_documentos_bd,
+        listar_cortes_disponibles_bd,
+    )
 except Exception:
     bd_disponible = lambda: False
     guardar_documentos_bd = lambda *args, **kwargs: 0
     cargar_documentos_bd = lambda *args, **kwargs: pd.DataFrame()
+    listar_cortes_disponibles_bd = lambda *args, **kwargs: []
 
 st.set_page_config(
     page_title="Control Documentario SHP - Autodesk ACC",
@@ -49,25 +63,6 @@ st.set_page_config(
 )
 
 RUTA_LOGO = "logoshp.jpeg"
-ORDEN_COLUMNAS_DASHBOARD = [
-    "CODIGO",
-    "REV",
-    "DESCRIPCION",
-    "FECHA",
-    "ESTADO",
-    "PENDIENTE POR",
-    "DIAS",
-]
-
-
-def obtener_hora_peru() -> datetime:
-    return datetime.now(timezone(timedelta(hours=-5)))
-
-
-def obtener_periodo_actual() -> str:
-    ahora_pe = obtener_hora_peru()
-    fecha_corte = (ahora_pe - timedelta(hours=4)).strftime("%Y-%m-%d")
-    return f"{fecha_corte}_04AM"
 
 
 def _leer_secreto_o_env(clave: str, defecto: str = "") -> str:
@@ -133,18 +128,6 @@ def formatear_tabla_tabular(df: pd.DataFrame, cols_jerarquia: list[str]) -> pd.D
     return df_vis
 
 
-def _resolver_col_pendiente(df: pd.DataFrame, col_pendiente: str = None):
-    if df is None or not col_pendiente:
-        return None
-    if col_pendiente in df.columns:
-        return col_pendiente
-    objetivo = str(col_pendiente).strip().upper()
-    for c in df.columns:
-        if str(c).strip().upper() == objetivo:
-            return c
-    return None
-
-
 def listar_carpetas_de_estructura(estructura: dict) -> list[dict]:
     items = []
     if not isinstance(estructura, dict):
@@ -168,29 +151,31 @@ def listar_carpetas_de_estructura(estructura: dict) -> list[dict]:
                 for cont_nom, info_cont in contratos_dict.items():
                     if not isinstance(info_cont, dict):
                         continue
-                    carpetas_raw = info_cont.get("carpetas") or info_cont.get("carpetas_config") or []
-                    for c in carpetas_raw:
-                        if not isinstance(c, dict):
-                            continue
-                        carp_nom = str(c.get("carpeta") or c.get("nombre") or "Carpeta").strip()
-                        url_c = str(c.get("url", "")).strip()
-                        len_max = int(c.get("longitud_maxima", 10) or 10)
-                        items.append({
-                            "etiqueta": f"{sub_nom} | {cont_nom} | {carp_nom}",
-                            "alcance": alcance,
-                            "subproyecto": sub_nom,
-                            "tipo_obra": tipo_obra,
-                            "contrato": cont_nom,
-                            "carpeta": carp_nom,
-                            "url": url_c,
-                            "longitud_maxima": len_max,
-                            "urls_excluidas": info_cont.get("urls_excluidas", []),
-                            "config_sub": {
-                                "campos_personalizados": info_cont.get("campos_personalizados") or cfg_sub.get("campos_personalizados", {}),
-                                "id_campo_fecha": info_cont.get("id_campo_fecha") or cfg_sub.get("id_campo_fecha", "6011839"),
-                                "id_campo_pendiente": info_cont.get("id_campo_pendiente") or cfg_sub.get("id_campo_pendiente", "6011840"),
-                            },
-                        })
+                    for clave_lista, grupo in (("carpetas_config", "OPERATIVA"), ("carpetas_cierre", "CIERRE DOCUMENTAL")):
+                        carpetas_raw = info_cont.get(clave_lista) or ([] if clave_lista == "carpetas_cierre" else info_cont.get("carpetas", []))
+                        for c in carpetas_raw:
+                            if not isinstance(c, dict):
+                                continue
+                            carp_nom = str(c.get("carpeta") or c.get("nombre") or "Carpeta").strip()
+                            url_c = str(c.get("url", "")).strip()
+                            len_max = int(c.get("longitud_maxima", 10) or 10)
+                            items.append({
+                                "etiqueta": f"{sub_nom} | {cont_nom} | {carp_nom}",
+                                "alcance": alcance,
+                                "subproyecto": sub_nom,
+                                "tipo_obra": tipo_obra,
+                                "contrato": cont_nom,
+                                "carpeta": carp_nom,
+                                "grupo_carpeta": grupo,
+                                "url": url_c,
+                                "longitud_maxima": len_max,
+                                "urls_excluidas": info_cont.get("urls_excluidas", []),
+                                "config_sub": {
+                                    "campos_personalizados": info_cont.get("campos_personalizados") or cfg_sub.get("campos_personalizados", {}),
+                                    "id_campo_fecha": info_cont.get("id_campo_fecha") or cfg_sub.get("id_campo_fecha", "6011839"),
+                                    "id_campo_pendiente": info_cont.get("id_campo_pendiente") or cfg_sub.get("id_campo_pendiente", "6011840"),
+                                },
+                            })
     return items
 
 
@@ -272,14 +257,9 @@ def recolectar_contratos_multiseleccion(
                     if not isinstance(c_info, dict) or c_nom not in contratos_sel:
                         continue
 
-                    c_ctx = dict(c_info)
+                    c_ctx = obtener_info_contrato(alc, s_nom, t_obra, c_nom)
                     if not c_ctx.get("campos_personalizados") and cfg_sub.get("campos_personalizados"):
                         c_ctx["campos_personalizados"] = cfg_sub.get("campos_personalizados", {})
-                    if not c_ctx.get("id_campo_fecha") and cfg_sub.get("id_campo_fecha"):
-                        c_ctx["id_campo_fecha"] = cfg_sub.get("id_campo_fecha", "6011839")
-                    if not c_ctx.get("id_campo_pendiente") and cfg_sub.get("id_campo_pendiente"):
-                        c_ctx["id_campo_pendiente"] = cfg_sub.get("id_campo_pendiente", "6011840")
-
                     c_ctx["_alcance"] = alc
                     c_ctx["_subproyecto"] = s_nom
                     c_ctx["_tipo_obra"] = t_obra
@@ -287,255 +267,6 @@ def recolectar_contratos_multiseleccion(
                     contratos_out.append(c_ctx)
 
     return contratos_out
-
-
-@st.cache_data(show_spinner=False, ttl=2800, max_entries=4)
-def obtener_token_acc(client_id: str, client_secret: str) -> str:
-    if not client_id or not client_secret:
-        return ""
-    url = "https://developer.api.autodesk.com/authentication/v2/token"
-    headers = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "application/json",
-    }
-    resp = requests.post(
-        url,
-        headers=headers,
-        data={"grant_type": "client_credentials", "scope": "data:read"},
-        auth=(client_id, client_secret),
-        timeout=25,
-    )
-    if resp.status_code == 200:
-        return str(resp.json().get("access_token", "")).strip()
-    return ""
-
-
-def extraer_project_y_folder_id(url_carpeta: str):
-    if not url_carpeta:
-        return "", ""
-    match_proj = re.search(r"/projects/([^/?#]+)", url_carpeta)
-    project_id = match_proj.group(1) if match_proj else ""
-    if project_id and not project_id.startswith("b."):
-        project_id = f"b.{project_id}"
-
-    if "folderUrn=" in url_carpeta:
-        fid = url_carpeta.split("folderUrn=")[1].split("&")[0]
-    elif "folders/" in url_carpeta:
-        fid = url_carpeta.split("folders/")[1].split("/")[0].split("?")[0]
-    else:
-        fid = url_carpeta
-
-    fid = urllib.parse.unquote(fid).replace("%3A", ":")
-    return project_id, fid
-
-
-def deconstruir_diccionario(datos, prefijo: str, resultado: dict):
-    if isinstance(datos, dict):
-        for llave, valor in datos.items():
-            nueva_llave = (
-                f"{prefijo}_{llave.strip().upper()}" if prefijo else llave.strip().upper()
-            )
-            if any(x in nueva_llave for x in ["LINKS", "SCHEMA", "HREF", "DERIVATIVES"]):
-                continue
-            deconstruir_diccionario(valor, nueva_llave, resultado)
-    elif isinstance(datos, list):
-        for i, elemento in enumerate(datos):
-            if isinstance(elemento, dict):
-                name = (
-                    elemento.get("name")
-                    or elemento.get("displayName")
-                    or elemento.get("title")
-                )
-                val = elemento.get("value") or elemento.get("displayValue")
-                if name and val is not None:
-                    resultado[f"CAMPO_CUSTOM_{str(name).strip().upper()}"] = val
-                else:
-                    deconstruir_diccionario(elemento, f"{prefijo}_{i}", resultado)
-            else:
-                resultado[prefijo] = datos
-    else:
-        resultado[prefijo] = datos
-
-
-def obtener_atributos_en_lote_acc(
-    token: str,
-    project_id: str,
-    version_ids: list[str],
-    campos_personalizados: dict,
-) -> dict:
-    """Consulta customAttributes en lotes de 50 versiones (evita HTTP 429 y campos None)."""
-    mapa_attrs = {}
-    if not token or not project_id or not version_ids or not campos_personalizados:
-        return mapa_attrs
-
-    proj_sin_b = project_id.replace("b.", "")
-    url_batch = (
-        f"https://developer.api.autodesk.com/bim360/docs/v1/projects/"
-        f"{proj_sin_b}/versions:batch-get"
-    )
-    campos_objetivo = set(str(k) for k in campos_personalizados.keys())
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    }
-
-    for i in range(0, len(version_ids), 50):
-        lote = version_ids[i : i + 50]
-        for intento in range(5):
-            r = requests.post(url_batch, headers=headers, json={"urns": lote}, timeout=45)
-            if r.status_code == 429:
-                espera = int(r.headers.get("Retry-After", 3 * (intento + 1)))
-                time.sleep(espera)
-                continue
-            if r.status_code == 200:
-                for res_v in r.json().get("results", []):
-                    vid = str(res_v.get("urn", "")).strip()
-                    vals = {}
-                    for attr in res_v.get("customAttributes", []) or []:
-                        aid = str(attr.get("id", ""))
-                        if aid in campos_objetivo:
-                            val = attr.get("value")
-                            vals[f"CAMPO_CUSTOM_{aid}"] = "" if val is None else str(val).strip()
-                    if vid:
-                        mapa_attrs[vid] = vals
-                break
-            if r.status_code in (500, 502, 503, 504):
-                time.sleep(2 * (intento + 1))
-                continue
-            break
-
-    return mapa_attrs
-
-
-def escanear_recursivo_acc(
-    token: str,
-    project_id: str,
-    folder_id: str,
-    lista_datos: list,
-    longitud_maxima: int,
-    ids_excluidos: set,
-    campos_personalizados: dict,
-    ruta_actual: str = "Raíz",
-):
-    if not token or not project_id or not folder_id or folder_id in ids_excluidos:
-        return
-
-    encoded_fid = urllib.parse.quote(folder_id, safe="")
-    url_api = (
-        f"https://developer.api.autodesk.com/data/v1/projects/{project_id}/"
-        f"folders/{encoded_fid}/contents"
-    )
-
-    while url_api:
-        res = None
-        for region in ("US", "EMEA"):
-            for _ in range(3):
-                headers = {"Authorization": f"Bearer {token}", "x-ads-region": region}
-                r = requests.get(url_api, headers=headers, timeout=30)
-                if r.status_code == 429:
-                    time.sleep(4)
-                    continue
-                res = r
-                break
-            if res is not None and res.status_code == 200:
-                break
-
-        if res is None or res.status_code != 200:
-            break
-
-        data = res.json()
-        items_pdf = []
-        for item in data.get("data", []):
-            tipo = item.get("type")
-            name = str(item.get("attributes", {}).get("displayName", "Sin Nombre")).strip()
-            if tipo == "folders":
-                sub_id = str(item.get("id", "")).replace("%3A", ":")
-                if sub_id in ids_excluidos:
-                    continue
-                if len(name) <= longitud_maxima:
-                    escanear_recursivo_acc(
-                        token,
-                        project_id,
-                        sub_id,
-                        lista_datos,
-                        longitud_maxima,
-                        ids_excluidos,
-                        campos_personalizados,
-                        f"{ruta_actual} > {name}",
-                    )
-            elif tipo == "items" and ".pdf" in name.lower():
-                items_pdf.append((item, name))
-
-        if items_pdf:
-            vids_lote = []
-            registros_lote = []
-            for it, nom in items_pdf:
-                item_id = str(it.get("id", "")).strip()
-                url_webview = (
-                    it.get("links", {}).get("webView", {}).get("href", "")
-                    if isinstance(it.get("links"), dict)
-                    else ""
-                )
-                vid = (
-                    it.get("relationships", {})
-                    .get("tip", {})
-                    .get("data", {})
-                    .get("id", "")
-                )
-                reg = {
-                    "NOMBRE_DEL_ARCHIVO": nom,
-                    "RUTA_EN_AUTODESK": ruta_actual,
-                    "ITEM_ID": item_id,
-                    "URL_DOC": str(url_webview or "").strip(),
-                    "_VID": vid,
-                }
-                deconstruir_diccionario(it, "ITEM", reg)
-                registros_lote.append(reg)
-                if vid:
-                    vids_lote.append(vid)
-
-            mapa_lote = obtener_atributos_en_lote_acc(
-                token=token,
-                project_id=project_id,
-                version_ids=vids_lote,
-                campos_personalizados=campos_personalizados,
-            )
-            for reg in registros_lote:
-                vid = reg.pop("_VID", "")
-                if vid in mapa_lote:
-                    reg.update(mapa_lote[vid])
-                lista_datos.append(reg)
-
-        enlaces = data.get("links", {})
-        url_api = enlaces["next"].get("href") if "next" in enlaces else None
-
-
-def _obtener_mascara_anulados(df: pd.DataFrame, col_pendiente: str) -> pd.Series:
-    if df is None or df.empty:
-        return pd.Series(dtype=bool)
-    mask = pd.Series(False, index=df.index)
-    col_pen_real = _resolver_col_pendiente(df, col_pendiente)
-    if col_pen_real:
-        mask = mask | (df[col_pen_real].fillna("").astype(str).str.strip().str.upper() == "ANULADO")
-    if "ESTADO" in df.columns:
-        mask = mask | (df["ESTADO"].fillna("").astype(str).str.strip().str.upper() == "ANULADO")
-    return mask
-
-
-def _limpiar_dias_entero(df: pd.DataFrame, col_pendiente: str) -> pd.DataFrame:
-    if df is None or df.empty:
-        return df
-    df = df.copy()
-    if "DIAS" in df.columns:
-        df["DIAS"] = pd.to_numeric(df["DIAS"], errors="coerce").fillna(0).round(0).astype(int)
-        col_pen_real = _resolver_col_pendiente(df, col_pendiente)
-        mask_cerrado = _obtener_mascara_anulados(df, col_pendiente)
-        if col_pen_real:
-            mask_cerrado = mask_cerrado | (
-                df[col_pen_real].fillna("").astype(str).str.strip().str.upper() == "CERRADO"
-            )
-        df.loc[mask_cerrado, "DIAS"] = 0
-    return df
 
 
 def _normalizar_df_carpeta(
@@ -550,6 +281,7 @@ def _normalizar_df_carpeta(
     tipo_obra: str,
     contrato: str,
     carpeta: str,
+    grupo_carpeta: str = "OPERATIVA",
 ):
     if not datos_carpeta:
         cols_vacias = [str(c).upper() for c in orden_columnas_deseado if c] or list(ORDEN_COLUMNAS_DASHBOARD)
@@ -588,13 +320,14 @@ def _normalizar_df_carpeta(
 
     df_todo = df_completo.rename(columns=renombres)
     df_todo = normalizar_columnas_mayusculas(df_todo)
-    df_todo = _limpiar_dias_entero(df_todo, col_pendiente)
+    df_todo = enriquecer_df_avance_y_dias(df_todo, col_pendiente)
 
     df_todo["ALCANCE"] = alcance
     df_todo["SUBPROYECTO"] = subproyecto
     df_todo["TIPO_OBRA"] = tipo_obra
     df_todo["CONTRATO"] = contrato
     df_todo["CARPETA"] = carpeta
+    df_todo["GRUPO_CARPETA"] = grupo_carpeta
 
     orden_u = [str(c).strip().upper() for c in (orden_columnas_deseado or ORDEN_COLUMNAS_DASHBOARD)]
     cols_vista = [c for c in orden_u if c in df_todo.columns]
@@ -626,6 +359,7 @@ def _procesar_carpeta_config(
     subproyecto = str(config_carpeta.get("_subproyecto", "")).strip()
     tipo_obra = str(config_carpeta.get("_tipo_obra", "")).strip()
     contrato = str(config_carpeta.get("_contrato", "")).strip()
+    grupo_carpeta = str(config_carpeta.get("grupo_carpeta", "OPERATIVA")).strip()
     corte = periodo_corte or obtener_periodo_actual()
     diagnostico = ""
 
@@ -639,29 +373,32 @@ def _procesar_carpeta_config(
             )
             if df_bd is not None and not df_bd.empty:
                 df_todo_bd = normalizar_columnas_mayusculas(df_bd)
-                df_todo_bd = _limpiar_dias_entero(df_todo_bd, col_pendiente)
+                df_todo_bd = enriquecer_df_avance_y_dias(df_todo_bd, col_pendiente)
+                if "GRUPO_CARPETA" not in df_todo_bd.columns:
+                    df_todo_bd["GRUPO_CARPETA"] = grupo_carpeta
                 orden_u = [str(c).strip().upper() for c in (orden_columnas_deseado or ORDEN_COLUMNAS_DASHBOARD)]
                 cols_vista = [c for c in orden_u if c in df_todo_bd.columns]
                 if not cols_vista:
                     cols_vista = [c for c in ORDEN_COLUMNAS_DASHBOARD if c in df_todo_bd.columns]
                 df_vista_bd = df_todo_bd[cols_vista].copy()
-                return nombre_pestana, df_vista_bd, df_todo_bd, f"🟢 Cargado desde Supabase PostgreSQL ({len(df_todo_bd)} docs)"
+                return nombre_pestana, df_vista_bd, df_todo_bd, f"🟢 Cargado desde Supabase ({len(df_todo_bd)} docs)"
         except Exception as e_bd:
             diagnostico = f"⚠️ Error leyendo BD: {e_bd}"
 
     url_carp = str(config_carpeta.get("url", "")).strip()
     project_id, fid = extraer_project_y_folder_id(url_carp)
-    token = obtener_token_acc(CLIENT_ID, CLIENT_SECRET)
+    token = asegurar_token_acc(CLIENT_ID, CLIENT_SECRET)
 
     if not token:
-        diagnostico = "⚠️ Falta configurar CLIENT_ID o CLIENT_SECRET válidos para consultar Autodesk ACC."
+        diagnostico = "⚠️ Falta configurar CLIENT_ID o CLIENT_SECRET válidos."
     elif not project_id or not fid:
-        diagnostico = f"⚠️ URL de carpeta inválida o vacía en '{nombre_pestana}'."
+        diagnostico = f"⚠️ URL inválida en '{nombre_pestana}'."
 
     datos_carpeta = []
     if token and project_id and fid:
         escanear_recursivo_acc(
-            token=token,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
             project_id=project_id,
             folder_id=fid,
             lista_datos=datos_carpeta,
@@ -671,10 +408,7 @@ def _procesar_carpeta_config(
             ruta_actual=nombre_pestana,
         )
         if not datos_carpeta:
-            diagnostico = (
-                f"ℹ️ No se encontraron archivos PDF en '{nombre_pestana}' (revisa URL, "
-                f"longitud máxima de subcarpeta o URLs excluidas)."
-            )
+            diagnostico = f"ℹ️ Sin archivos PDF en '{nombre_pestana}'."
         else:
             diagnostico = f"☁️ Consultado en vivo desde Autodesk ACC ({len(datos_carpeta)} PDFs)"
 
@@ -690,9 +424,10 @@ def _procesar_carpeta_config(
         tipo_obra=tipo_obra,
         contrato=contrato,
         carpeta=nombre_pestana,
+        grupo_carpeta=grupo_carpeta,
     )
 
-    if bd_disponible() and not df_todo.empty:
+    if bd_disponible():
         try:
             guardar_documentos_bd(
                 df_todo=df_todo,
@@ -702,6 +437,7 @@ def _procesar_carpeta_config(
                 tipo_obra=tipo_obra,
                 contrato=contrato,
                 carpeta=nombre_pestana,
+                reemplazar_carpeta=forzar_api,
             )
         except Exception:
             pass
@@ -744,11 +480,7 @@ def extraer_datos_contrato_completo(
     urls_excl = info_contrato.get("urls_excluidas", [])
     if not isinstance(urls_excl, list):
         urls_excl = []
-    ids_excluidos = {
-        extraer_project_y_folder_id(u)[1]
-        for u in urls_excl
-        if u
-    }
+    ids_excluidos = {extraer_project_y_folder_id(u)[1] for u in urls_excl if u}
 
     campos_personalizados = info_contrato.get("campos_personalizados") or {}
     if not isinstance(campos_personalizados, dict):
@@ -762,13 +494,14 @@ def extraer_datos_contrato_completo(
     if not isinstance(orden_cols, list) or not orden_cols:
         orden_cols = ORDEN_COLUMNAS_DASHBOARD
 
-    carpetas_cfg = info_contrato.get("carpetas") or info_contrato.get("carpetas_config") or []
+    carpetas_cfg = info_contrato.get("carpetas") or []
     if not isinstance(carpetas_cfg, list):
         carpetas_cfg = []
 
     resultados_vista = {}
     resultados_todo = {}
     diagnosticos = {}
+    grupos_carpetas = {}
 
     for cfg_c in carpetas_cfg:
         if not isinstance(cfg_c, dict):
@@ -795,17 +528,19 @@ def extraer_datos_contrato_completo(
         resultados_vista[pest] = df_p
         resultados_todo[pest] = df_t
         diagnosticos[pest] = diag
+        grupos_carpetas[pest] = cfg_c_enriquecida.get("grupo_carpeta", "OPERATIVA")
 
     return {
         "datos": resultados_vista,
         "datos_completos": resultados_todo,
         "col_pendiente": col_pendiente,
         "diagnosticos": diagnosticos,
+        "grupos_carpetas": grupos_carpetas,
     }
 
 
 def ejecutar_actualizacion_contrato_actual(info_contrato_ctx: dict, periodo_corte: str):
-    carpetas = info_contrato_ctx.get("carpetas") or info_contrato_ctx.get("carpetas_config") or []
+    carpetas = info_contrato_ctx.get("carpetas") or []
     if not carpetas:
         st.warning("Este contrato no tiene carpetas configuradas.")
         return
@@ -819,11 +554,7 @@ def ejecutar_actualizacion_contrato_actual(info_contrato_ctx: dict, periodo_cort
     id_fecha = str(info_contrato_ctx.get("id_campo_fecha", "6011839"))
     id_pend = str(info_contrato_ctx.get("id_campo_pendiente", "6011840"))
     col_pen = str(campos_pers.get(id_pend, "PENDIENTE POR")).strip().upper()
-    ids_excl = {
-        extraer_project_y_folder_id(u)[1]
-        for u in info_contrato_ctx.get("urls_excluidas", [])
-        if u
-    }
+    ids_excl = {extraer_project_y_folder_id(u)[1] for u in info_contrato_ctx.get("urls_excluidas", []) if u}
 
     for idx, c in enumerate(carpetas, start=1):
         nom_c = str(c.get("carpeta") or c.get("nombre") or "Carpeta").strip()
@@ -864,26 +595,24 @@ def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict
             "ANULADOS": 0,
             "PENDIENTES": 0,
             "TOTAL": 0,
-            "AVANCE (%)": 0.0,
+            "AVANCE FÍSICO (%)": 0.0,
             "MAYOR RETRASO": "Sin datos",
         }
 
-    mask_anulados = _obtener_mascara_anulados(df_full, col_pendiente)
+    df_calc = enriquecer_df_avance_y_dias(df_full, col_pendiente)
+    mask_anulados = obtener_mascara_anulados_o_rechazados(df_calc, col_pendiente)
     anulados = int(mask_anulados.sum())
 
-    mask_cerrados = mask_anulados.copy()
-    col_pen_real = _resolver_col_pendiente(df_full, col_pendiente)
-    if col_pen_real:
-        mask_cerrados = mask_cerrados | (
-            df_full[col_pen_real].fillna("").astype(str).str.strip().str.upper() == "CERRADO"
-        )
-
+    mask_cerrados = obtener_mascara_cerrados(df_calc, col_pendiente) | mask_anulados
     cerrados = int(mask_cerrados.sum())
     pendientes = total - cerrados
-    avance = round((cerrados / total * 100), 1) if total > 0 else 0.0
 
+    av_validos = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce").dropna()
+    avance_fisico = round(float(av_validos.mean()), 1) if len(av_validos) > 0 else 0.0
+
+    col_pen_real = resolver_col_pendiente(df_calc, col_pendiente)
     mayor_retraso = "Sin pendientes"
-    df_abiertos = df_full[~mask_cerrados].copy()
+    df_abiertos = df_calc[~mask_cerrados].copy()
     if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
         df_abiertos["DIAS_NUM"] = pd.to_numeric(df_abiertos["DIAS"], errors="coerce").fillna(0)
         if df_abiertos["DIAS_NUM"].max() > 0:
@@ -900,7 +629,7 @@ def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict
         "ANULADOS": anulados,
         "PENDIENTES": pendientes,
         "TOTAL": total,
-        "AVANCE (%)": avance,
+        "AVANCE FÍSICO (%)": avance_fisico,
         "MAYOR RETRASO": mayor_retraso,
     }
 
@@ -933,7 +662,7 @@ def obtener_colores_estado(estado):
     estado = str(estado).strip().upper()
     if estado == "CERRADO":
         return "#d4edda", "#155724"
-    elif estado == "ANULADO":
+    elif "ANULAD" in estado or "RECHAZAD" in estado:
         return "#e2e3e5", "#383d41"
     elif "CONTRATISTA" in estado or "EMPRESA" in estado:
         return "#fff3cd", "#856404"
@@ -947,7 +676,7 @@ def color_barra_responsable(valor: str) -> str:
     v = str(valor).strip().upper()
     if v == "CERRADO":
         return "#28a745"
-    if v == "ANULADO":
+    if "ANULAD" in v or "RECHAZAD" in v:
         return "#6c757d"
     if "CONTRATISTA" in v or "EMPRESA" in v:
         return "#ffc107"
@@ -964,11 +693,11 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
 
     g1, g2 = st.columns(2)
     with g1:
-        col_pen_real = _resolver_col_pendiente(df_t, col_pendiente)
+        col_pen_real = resolver_col_pendiente(df_t, col_pendiente)
         if col_pen_real:
             serie_p = df_t[col_pen_real].fillna("").astype(str).str.strip()
             serie_p = serie_p.replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
-            mask_anu = _obtener_mascara_anulados(df_t, col_pendiente)
+            mask_anu = obtener_mascara_anulados_o_rechazados(df_t, col_pendiente)
             serie_p = serie_p.mask(mask_anu, "ANULADO")
             df_p = serie_p.value_counts().reset_index()
             df_p.columns = ["RESPONSABLE", "CANTIDAD"]
@@ -1024,6 +753,11 @@ def preparar_df_con_links(df_vista: pd.DataFrame, df_full: pd.DataFrame) -> tupl
         df_out["DIAS"] = pd.to_numeric(df_out["DIAS"], errors="coerce").fillna(0).round(0).astype(int)
         col_cfg["DIAS"] = st.column_config.NumberColumn("DIAS", format="%d")
 
+    if "AVANCE_FISICO" in df_out.columns:
+        df_out["AVANCE_FISICO"] = df_out["AVANCE_FISICO"].apply(
+            lambda v: "N/A" if pd.isna(v) else f"{float(v):.0f}%"
+        )
+
     if "CODIGO" in df_out.columns and df_full_u is not None and "URL_DOC" in df_full_u.columns:
         urls_serie = df_full_u["URL_DOC"].reindex(df_out.index).fillna("").astype(str).str.strip()
         tiene_links = urls_serie.str.startswith("http").any()
@@ -1047,7 +781,7 @@ def preparar_df_con_links(df_vista: pd.DataFrame, df_full: pd.DataFrame) -> tupl
 def estilizar_tabla_streamlit(df: pd.DataFrame, col_pendiente: str = None):
     if df is None or df.empty:
         return df
-    col_pen_real = _resolver_col_pendiente(df, col_pendiente)
+    col_pen_real = resolver_col_pendiente(df, col_pendiente)
     if not col_pen_real:
         return df.style
 
@@ -1098,7 +832,7 @@ def exportar_df_a_excel(
             ancho = 42 if col_u in ("DESCRIPCION", "MAYOR RETRASO") else (28 if col_u == "CODIGO" else 18)
             ws.column_dimensions[openpyxl.utils.get_column_letter(col_num)].width = ancho
 
-        col_pen_real = _resolver_col_pendiente(df_exp, col_pendiente)
+        col_pen_real = resolver_col_pendiente(df_exp, col_pendiente)
         idx_pen = cols_exp.index(col_pen_real) if col_pen_real else None
 
         for r_idx, row_data in enumerate(df_exp.values, fila_ini + 1):
@@ -1109,7 +843,7 @@ def exportar_df_a_excel(
             for c_idx, val in enumerate(row_data, 1):
                 col_n = cols_exp[c_idx - 1]
                 if pd.isna(val):
-                    valor_celda = ""
+                    valor_celda = "N/A" if str(col_n).upper() == "AVANCE_FISICO" else ""
                     es_pct_num = False
                 elif _es_columna_porcentaje(col_n) and isinstance(val, (int, float, np.number)):
                     valor_celda = float(val) / 100.0
@@ -1201,7 +935,7 @@ def exportar_df_a_pdf(
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
         ]
-        col_pen_real = _resolver_col_pendiente(df_exp, col_pendiente)
+        col_pen_real = resolver_col_pendiente(df_exp, col_pendiente)
 
         for r_idx, (_, row) in enumerate(df_exp.iterrows(), start=1):
             if col_pen_real:
@@ -1214,7 +948,7 @@ def exportar_df_a_pdf(
             for col_n in df_exp.columns:
                 val = row[col_n]
                 if pd.isna(val):
-                    val_str = ""
+                    val_str = "N/A" if str(col_n).upper() == "AVANCE_FISICO" else ""
                 elif _es_columna_porcentaje(col_n) and isinstance(val, (int, float, np.number)):
                     val_str = f"{float(val):.1f}%"
                 else:
@@ -1237,617 +971,6 @@ def exportar_df_a_pdf(
         elements.append(t)
     else:
         elements.append(Paragraph("Sin registros para mostrar.", styles["Normal"]))
-
-    doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
-    buf.seek(0)
-    return buf.getvalue()
-
-
-def exportar_reporte_ejecutivo_pdf(
-    df_glob: pd.DataFrame,
-    df_est: pd.DataFrame,
-    df_pen: pd.DataFrame,
-    metadata: dict,
-    ruta_logo: str,
-) -> bytes:
-    def _pie_pagina(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 8.5)
-        canvas.setFillColor(colors.HexColor("#4A5568"))
-        canvas.drawString(doc.leftMargin, 15, "Desarrollado por Roberto Cano - Shougang Hierro Perú")
-        canvas.drawRightString(doc.pagesize[0] - doc.rightMargin, 15, f"Página {doc.page}")
-        canvas.restoreState()
-
-    def _esc(val) -> str:
-        return (
-            ("" if pd.isna(val) else str(val))
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-        )
-
-    PALETA_GLOBAL = {
-        "primario": "#1A365D",
-        "acento": "#2B6CB0",
-        "suave": "#EDF2F7",
-        "alterno": "#F8FAFC",
-    }
-    PALETAS_ALCANCE = [
-        {"primario": "#1E3A8A", "acento": "#2563EB", "suave": "#DBEAFE", "alterno": "#EFF6FF"},  # Azul
-        {"primario": "#14532D", "acento": "#16A34A", "suave": "#DCFCE7", "alterno": "#F0FDF4"},  # Verde
-        {"primario": "#134E4A", "acento": "#0D9488", "suave": "#CCFBF1", "alterno": "#F0FDFA"},  # Turquesa
-        {"primario": "#7F1D1D", "acento": "#DC2626", "suave": "#FEE2E2", "alterno": "#FEF2F2"},  # Rojo / Vino
-        {"primario": "#4C1D95", "acento": "#7C3AED", "suave": "#EDE9FE", "alterno": "#F5F3FF"},  # Morado
-        {"primario": "#78350F", "acento": "#D97706", "suave": "#FEF3C7", "alterno": "#FFFBEB"},  # Ámbar
-    ]
-
-    buf = BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=landscape(letter),
-        leftMargin=28,
-        rightMargin=28,
-        topMargin=24,
-        bottomMargin=34,
-    )
-    ancho_util = 736
-    styles = getSampleStyleSheet()
-
-    st_sub_portada = ParagraphStyle(
-        "SubPortada", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=9.5, leading=13, textColor=colors.HexColor("#4A5568"),
-    )
-    st_hdr = ParagraphStyle(
-        "HdrEj", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=7.5, leading=9.5, textColor=colors.whitesmoke,
-    )
-    st_cell = ParagraphStyle(
-        "CellEj", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=7.5, leading=9.5, textColor=colors.HexColor("#1A202C"),
-    )
-    st_cell_sm = ParagraphStyle(
-        "CellEjSm", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=7, leading=8.8, textColor=colors.HexColor("#1A202C"),
-    )
-    st_kpi_lbl = ParagraphStyle(
-        "KpiLbl", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=7, leading=9, alignment=1, textColor=colors.HexColor("#4A5568"),
-    )
-
-    def _st_seccion(paleta: dict):
-        return ParagraphStyle(
-            f"Sec_{paleta['primario']}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=9.5, leading=12, textColor=colors.HexColor(paleta["primario"]),
-            spaceBefore=6, spaceAfter=4,
-        )
-
-    def _st_cell_bold(paleta: dict, size: float = 7.5):
-        return ParagraphStyle(
-            f"CBold_{paleta['primario']}_{size}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=size, leading=size + 2, textColor=colors.HexColor(paleta["primario"]),
-        )
-
-    def _st_kpi_val(paleta: dict):
-        return ParagraphStyle(
-            f"KpiVal_{paleta['primario']}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=13, leading=16, alignment=1, textColor=colors.HexColor(paleta["primario"]),
-        )
-
-    def _bloque_encabezado(etiqueta_nivel: str, titulo: str, subtitulo: str, paleta: dict):
-        logo = (
-            RLImage(ruta_logo, width=100, height=32, kind="proportional")
-            if os.path.exists(ruta_logo)
-            else Paragraph("", styles["Normal"])
-        )
-        txt = (
-            f"<font size=8 color='{paleta['acento']}'><b>{_esc(etiqueta_nivel.upper())}</b></font><br/>"
-            f"<b><font size=14 color='{paleta['primario']}'>{_esc(titulo)}</font></b><br/>"
-            f"<font size=8.5 color='#4A5568'>{_esc(subtitulo)}</font>"
-        )
-        t_cab = Table([[logo, Paragraph(txt, st_sub_portada)]], colWidths=[118, ancho_util - 118])
-        t_cab.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 0), (-1, 0), 2.0, colors.HexColor(paleta["primario"])),
-            ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
-        ]))
-        return t_cab
-
-    def _bloque_kpis(df_sub: pd.DataFrame, paleta: dict):
-        tot = int(df_sub["TOTAL"].sum()) if not df_sub.empty else 0
-        cer = int(df_sub["CERRADOS"].sum()) if not df_sub.empty else 0
-        anu = int(df_sub["ANULADOS"].sum()) if (not df_sub.empty and "ANULADOS" in df_sub.columns) else 0
-        pen = int(df_sub["PENDIENTES"].sum()) if not df_sub.empty else 0
-        av = round(cer / tot * 100, 1) if tot > 0 else 0.0
-        st_kv = _st_kpi_val(paleta)
-
-        datos_kpi = [
-            [
-                Paragraph("TOTAL DOCUMENTOS", st_kpi_lbl),
-                Paragraph("CERRADOS (INC. ANUL.)", st_kpi_lbl),
-                Paragraph("ANULADOS", st_kpi_lbl),
-                Paragraph("PENDIENTES", st_kpi_lbl),
-                Paragraph("AVANCE (%)", st_kpi_lbl),
-            ],
-            [
-                Paragraph(f"{tot:,}", st_kv),
-                Paragraph(f"<font color='#155724'>{cer:,}</font>", st_kv),
-                Paragraph(f"<font color='#4A5568'>{anu:,}</font>", st_kv),
-                Paragraph(f"<font color='#B7791F'>{pen:,}</font>", st_kv),
-                Paragraph(f"<font color='{paleta['primario']}'>{av:.1f}%</font>", st_kv),
-            ],
-        ]
-        t_kpi = Table(datos_kpi, colWidths=[ancho_util / 5] * 5)
-        t_kpi.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(paleta["alterno"])),
-            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor(paleta["primario"])),
-            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ]))
-        return t_kpi
-
-    def _tabla_agrupada(
-        df_sub: pd.DataFrame,
-        col_grupo: str,
-        paleta: dict,
-        col_hijo: str = None,
-        etiqueta_hijo: str = None,
-    ):
-        if df_sub is None or df_sub.empty:
-            return Paragraph("Sin registros.", st_cell)
-
-        df_tmp = df_sub.copy()
-        if "ANULADOS" not in df_tmp.columns:
-            df_tmp["ANULADOS"] = 0
-
-        grp = df_tmp.groupby(col_grupo, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]].sum()
-        if col_hijo and col_hijo in df_tmp.columns:
-            conteos = df_tmp.groupby(col_grupo)[col_hijo].nunique().reset_index(name="_HIJOS")
-            grp = grp.merge(conteos, on=col_grupo, how="left")
-
-        grp["AVANCE (%)"] = (grp["CERRADOS"] / grp["TOTAL"].replace(0, 1) * 100).round(1)
-        grp = grp.sort_values(
-            by=col_grupo,
-            key=lambda s: s.astype(str).str.upper(),
-            kind="stable",
-        )
-
-        tot_c = int(grp["CERRADOS"].sum())
-        tot_a = int(grp["ANULADOS"].sum())
-        tot_p = int(grp["PENDIENTES"].sum())
-        tot_t = int(grp["TOTAL"].sum())
-        tot_av = round(tot_c / tot_t * 100, 1) if tot_t > 0 else 0.0
-        st_cb = _st_cell_bold(paleta)
-
-        tiene_hijo = bool(col_hijo and "_HIJOS" in grp.columns)
-        if tiene_hijo:
-            headers = [col_grupo, etiqueta_hijo or col_hijo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE (%)"]
-            anchos = [
-                ancho_util * 0.34, ancho_util * 0.12,
-                ancho_util * 0.11, ancho_util * 0.10, ancho_util * 0.11, ancho_util * 0.11, ancho_util * 0.11,
-            ]
-        else:
-            headers = [col_grupo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE (%)"]
-            anchos = [
-                ancho_util * 0.40,
-                ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12, ancho_util * 0.12,
-            ]
-
-        mat = [[Paragraph(h, st_hdr) for h in headers]]
-        for _, r in grp.iterrows():
-            fila = [Paragraph(_esc(r[col_grupo]), st_cell)]
-            if tiene_hijo:
-                fila.append(Paragraph(f"{int(r['_HIJOS']):,}", st_cell))
-            fila.extend([
-                Paragraph(f"{int(r['CERRADOS']):,}", st_cell),
-                Paragraph(f"{int(r['ANULADOS']):,}", st_cell),
-                Paragraph(f"{int(r['PENDIENTES']):,}", st_cell),
-                Paragraph(f"{int(r['TOTAL']):,}", st_cell),
-                Paragraph(f"{float(r['AVANCE (%)']):.1f}%", st_cell),
-            ])
-            mat.append(fila)
-
-        fila_tot = [Paragraph("TOTAL GENERAL", st_cb)]
-        if tiene_hijo:
-            fila_tot.append(Paragraph(f"{int(grp['_HIJOS'].sum()):,}", st_cb))
-        fila_tot.extend([
-            Paragraph(f"{tot_c:,}", st_cb),
-            Paragraph(f"{tot_a:,}", st_cb),
-            Paragraph(f"{tot_p:,}", st_cb),
-            Paragraph(f"{tot_t:,}", st_cb),
-            Paragraph(f"{tot_av:.1f}%", st_cb),
-        ])
-        mat.append(fila_tot)
-
-        t = Table(mat, repeatRows=1, colWidths=anchos)
-        estilos = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["primario"])),
-            ("BACKGROUND", (0, len(mat) - 1), (-1, len(mat) - 1), colors.HexColor(paleta["suave"])),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
-        ]
-        for i in range(1, len(mat) - 1):
-            if i % 2 == 0:
-                estilos.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(paleta["alterno"])))
-        t.setStyle(TableStyle(estilos))
-        return t
-
-    def _tabla_desglose_portada(df_sub: pd.DataFrame, mapa_paletas_alc: dict):
-        if df_sub is None or df_sub.empty:
-            return Paragraph("Sin registros.", st_cell)
-
-        df_tmp = df_sub.copy()
-        if "ANULADOS" not in df_tmp.columns:
-            df_tmp["ANULADOS"] = 0
-
-        grp = (
-            df_tmp.groupby(["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"], as_index=False)[
-                ["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]
-            ]
-            .sum()
-            .sort_values(
-                by=["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"],
-                key=lambda s: s.astype(str).str.upper(),
-                kind="stable",
-            )
-            .reset_index(drop=True)
-        )
-        grp["AVANCE (%)"] = (grp["CERRADOS"] / grp["TOTAL"].replace(0, 1) * 100).round(1)
-
-        headers = ["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO", "CERRADOS", "PENDIENTES", "TOTAL", "AVANCE (%)"]
-        anchos = [
-            ancho_util * 0.14,
-            ancho_util * 0.18,
-            ancho_util * 0.15,
-            ancho_util * 0.25,
-            ancho_util * 0.07,
-            ancho_util * 0.07,
-            ancho_util * 0.07,
-            ancho_util * 0.07,
-        ]
-
-        mat = [[Paragraph(h, st_hdr) for h in headers]]
-        estilos = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(PALETA_GLOBAL["primario"])),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]
-
-        prev_alc = prev_proy = prev_tipo = None
-        for idx_r, r in grp.iterrows():
-            alc_v = str(r["ALCANCE"])
-            proy_v = str(r["PROYECTO"])
-            tipo_v = str(r["TIPO DE OBRA"])
-            pal_alc = mapa_paletas_alc.get(alc_v, PALETA_GLOBAL)
-
-            mostrar_alc = alc_v if alc_v != prev_alc else ""
-            mostrar_proy = proy_v if (alc_v, proy_v) != (prev_alc, prev_proy) else ""
-            mostrar_tipo = tipo_v if (alc_v, proy_v, tipo_v) != (prev_alc, prev_proy, prev_tipo) else ""
-
-            prev_alc, prev_proy, prev_tipo = alc_v, proy_v, tipo_v
-
-            st_alc_bold = _st_cell_bold(pal_alc, size=7)
-            mat.append([
-                Paragraph(_esc(mostrar_alc), st_alc_bold),
-                Paragraph(_esc(mostrar_proy), st_cell_sm),
-                Paragraph(_esc(mostrar_tipo), st_cell_sm),
-                Paragraph(_esc(r["CONTRATO"]), st_cell_sm),
-                Paragraph(f"{int(r['CERRADOS']):,}", st_cell_sm),
-                Paragraph(f"{int(r['PENDIENTES']):,}", st_cell_sm),
-                Paragraph(f"{int(r['TOTAL']):,}", st_cell_sm),
-                Paragraph(f"{float(r['AVANCE (%)']):.1f}%", st_cell_sm),
-            ])
-            row_num = idx_r + 1
-            estilos.append(("BACKGROUND", (0, row_num), (-1, row_num), colors.HexColor(pal_alc["alterno"])))
-            if mostrar_alc and idx_r > 0:
-                estilos.append(("LINEABOVE", (0, row_num), (-1, row_num), 1.0, colors.HexColor(pal_alc["primario"])))
-
-        t = Table(mat, repeatRows=1, colWidths=anchos)
-        t.setStyle(TableStyle(estilos))
-        return t
-
-    def _tabla_conteo(df_cnt: pd.DataFrame, col_cat: str, ancho_tabla: float, paleta: dict):
-        if df_cnt is None or df_cnt.empty or col_cat not in df_cnt.columns:
-            return Paragraph(f"Sin datos de {col_cat}.", st_cell)
-
-        grp = df_cnt.groupby(col_cat, as_index=False)["CANTIDAD"].sum().sort_values("CANTIDAD", ascending=False)
-        tot = int(grp["CANTIDAD"].sum())
-        st_cb = _st_cell_bold(paleta)
-        enc = [Paragraph(h, st_hdr) for h in [col_cat, "CANTIDAD", "PORCENTAJE (%)"]]
-        mat = [enc]
-        for _, r in grp.iterrows():
-            cnt = int(r["CANTIDAD"])
-            pct = round(cnt / max(1, tot) * 100, 1)
-            mat.append([
-                Paragraph(_esc(r[col_cat]), st_cell),
-                Paragraph(f"{cnt:,}", st_cell),
-                Paragraph(f"{pct:.1f}%", st_cell),
-            ])
-        mat.append([
-            Paragraph("TOTAL", st_cb),
-            Paragraph(f"{tot:,}", st_cb),
-            Paragraph("100.0%", st_cb),
-        ])
-
-        t = Table(mat, repeatRows=1, colWidths=[ancho_tabla * 0.54, ancho_tabla * 0.23, ancho_tabla * 0.23])
-        estilos = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
-            ("BACKGROUND", (0, len(mat) - 1), (-1, len(mat) - 1), colors.HexColor(paleta["suave"])),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]
-        for i in range(1, len(mat) - 1):
-            if i % 2 == 0:
-                estilos.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(paleta["alterno"])))
-        t.setStyle(TableStyle(estilos))
-        return t
-
-    def _bloque_pendiente_y_estado(df_pen_sub: pd.DataFrame, df_est_sub: pd.DataFrame, paleta: dict):
-        ancho_lado = (ancho_util - 16) / 2
-        st_sec = _st_seccion(paleta)
-        t_pen = _tabla_conteo(df_pen_sub, "PENDIENTE POR", ancho_lado, paleta)
-        t_est = _tabla_conteo(df_est_sub, "ESTADO", ancho_lado, paleta)
-
-        cont = Table(
-            [
-                [Paragraph("RESUMEN POR PENDIENTE POR", st_sec), Paragraph("RESUMEN POR ESTADO", st_sec)],
-                [t_pen, t_est],
-            ],
-            colWidths=[ancho_lado + 8, ancho_lado + 8],
-        )
-        cont.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (0, -1), 0),
-            ("RIGHTPADDING", (0, 0), (0, -1), 8),
-            ("LEFTPADDING", (1, 0), (1, -1), 8),
-            ("RIGHTPADDING", (1, 0), (1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
-        return cont
-
-    def _filtrar_df(df_src: pd.DataFrame, alc=None, proy=None, tipo=None, cont=None) -> pd.DataFrame:
-        if df_src is None or df_src.empty:
-            return pd.DataFrame()
-        out = df_src
-        if alc is not None:
-            out = out[out["ALCANCE"] == alc]
-        if proy is not None:
-            out = out[out["PROYECTO"] == proy]
-        if tipo is not None:
-            out = out[out["TIPO DE OBRA"] == tipo]
-        if cont is not None:
-            out = out[out["CONTRATO"] == cont]
-        return out
-
-    elements = []
-    fecha_gen = metadata.get("fecha", "")
-    corte_gen = metadata.get("corte", "")
-
-    alcances_ordenados = sorted(
-        df_glob["ALCANCE"].dropna().unique().tolist(),
-        key=lambda x: str(x).upper(),
-    )
-    mapa_paletas_alc = {
-        alc: PALETAS_ALCANCE[i % len(PALETAS_ALCANCE)]
-        for i, alc in enumerate(alcances_ordenados)
-    }
-
-    # ==========================================================
-    # 0. CARÁTULA GLOBAL — RESUMEN POR ALCANCE + DESGLOSE JERÁRQUICO
-    # ==========================================================
-    n_alc = int(df_glob["ALCANCE"].nunique())
-    n_sub = int(df_glob["PROYECTO"].nunique())
-    n_tip = int(df_glob.groupby(["ALCANCE", "PROYECTO", "TIPO DE OBRA"]).ngroups)
-    n_con = int(df_glob.groupby(["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
-
-    elements.append(_bloque_encabezado(
-        "REPORTE EJECUTIVO GLOBAL",
-        "RESUMEN GENERAL DE ALCANCES — SHOUGANG HIERRO PERÚ",
-        f"{n_alc} Alcance(s)  |  {n_sub} Subproyecto(s)  |  {n_tip} Tipo(s) de Obra  |  {n_con} Contrato(s)  |  Corte: {corte_gen} ({fecha_gen})",
-        PALETA_GLOBAL,
-    ))
-    elements.append(Spacer(1, 8))
-    elements.append(_bloque_kpis(df_glob, PALETA_GLOBAL))
-    elements.append(Spacer(1, 8))
-    elements.append(Paragraph("RESUMEN CONSOLIDADO POR ALCANCE", _st_seccion(PALETA_GLOBAL)))
-    elements.append(_tabla_agrupada(df_glob, "ALCANCE", PALETA_GLOBAL, col_hijo="PROYECTO", etiqueta_hijo="SUBPROYECTOS"))
-    elements.append(Spacer(1, 10))
-    elements.append(Paragraph("DESGLOSE DE SUBPROYECTOS, TIPOS DE OBRA Y CONTRATOS", _st_seccion(PALETA_GLOBAL)))
-    elements.append(_tabla_desglose_portada(df_glob, mapa_paletas_alc))
-
-    # ==========================================================
-    # 1. ALCANCE -> 2. SUBPROYECTO -> 3. TIPO DE OBRA -> 4. CONTRATO
-    # (Colapsa automáticamente niveles con un solo elemento hijo)
-    # ==========================================================
-    for alc in alcances_ordenados:
-        paleta = mapa_paletas_alc[alc]
-        st_sec_alc = _st_seccion(paleta)
-
-        df_a = _filtrar_df(df_glob, alc=alc)
-        n_sub_a = int(df_a["PROYECTO"].nunique())
-        n_tip_a = int(df_a.groupby(["PROYECTO", "TIPO DE OBRA"]).ngroups)
-        n_con_a = int(df_a.groupby(["PROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
-
-        # Caso 1: El Alcance completo tiene un único contrato -> 1 sola página
-        if n_con_a == 1:
-            proy_u = str(df_a["PROYECTO"].iloc[0])
-            tipo_u = str(df_a["TIPO DE OBRA"].iloc[0])
-            cont_u = str(df_a["CONTRATO"].iloc[0])
-            n_carp_u = int(df_a["CARPETA"].nunique())
-
-            elements.append(PageBreak())
-            elements.append(_bloque_encabezado(
-                f"ALCANCE  •  {alc}",
-                f"{proy_u}  —  {cont_u}",
-                f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
-                paleta,
-            ))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_kpis(df_a, paleta))
-            elements.append(Spacer(1, 8))
-            elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-            elements.append(_tabla_agrupada(df_a, "CARPETA", paleta))
-            elements.append(Spacer(1, 10))
-            elements.append(_bloque_pendiente_y_estado(
-                _filtrar_df(df_pen, alc=alc),
-                _filtrar_df(df_est, alc=alc),
-                paleta,
-            ))
-            continue
-
-        # Mostrar carátula de Alcance solo si agrupa más de 1 Subproyecto
-        if n_sub_a > 1:
-            elements.append(PageBreak())
-            elements.append(_bloque_encabezado(
-                "ALCANCE",
-                alc,
-                f"Contiene: {n_sub_a} Subproyecto(s)  |  {n_tip_a} Tipo(s) de Obra  |  {n_con_a} Contrato(s)  |  Corte: {corte_gen}",
-                paleta,
-            ))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_kpis(df_a, paleta))
-            elements.append(Spacer(1, 8))
-            elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_sec_alc))
-            elements.append(_tabla_agrupada(df_a, "PROYECTO", paleta, col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS DE OBRA"))
-            elements.append(Spacer(1, 10))
-            elements.append(_bloque_pendiente_y_estado(
-                _filtrar_df(df_pen, alc=alc),
-                _filtrar_df(df_est, alc=alc),
-                paleta,
-            ))
-
-        for proy in sorted(df_a["PROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
-            df_p = _filtrar_df(df_a, proy=proy)
-            n_tip_p = int(df_p["TIPO DE OBRA"].nunique())
-            n_con_p = int(df_p.groupby(["TIPO DE OBRA", "CONTRATO"]).ngroups)
-
-            # Caso 2: El Subproyecto tiene un único contrato -> 1 sola página
-            if n_con_p == 1:
-                tipo_u = str(df_p["TIPO DE OBRA"].iloc[0])
-                cont_u = str(df_p["CONTRATO"].iloc[0])
-                n_carp_u = int(df_p["CARPETA"].nunique())
-
-                elements.append(PageBreak())
-                elements.append(_bloque_encabezado(
-                    f"SUBPROYECTO  •  {alc}",
-                    f"{proy}  —  {cont_u}",
-                    f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
-                    paleta,
-                ))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_kpis(df_p, paleta))
-                elements.append(Spacer(1, 8))
-                elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                elements.append(_tabla_agrupada(df_p, "CARPETA", paleta))
-                elements.append(Spacer(1, 10))
-                elements.append(_bloque_pendiente_y_estado(
-                    _filtrar_df(df_pen, alc=alc, proy=proy),
-                    _filtrar_df(df_est, alc=alc, proy=proy),
-                    paleta,
-                ))
-                continue
-
-            # Mostrar carátula de Subproyecto solo si agrupa más de 1 Tipo de Obra
-            if n_tip_p > 1:
-                elements.append(PageBreak())
-                elements.append(_bloque_encabezado(
-                    f"SUBPROYECTO  •  {alc}",
-                    proy,
-                    f"Contiene: {n_tip_p} Tipo(s) de Obra  |  {n_con_p} Contrato(s)  |  Corte: {corte_gen}",
-                    paleta,
-                ))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_kpis(df_p, paleta))
-                elements.append(Spacer(1, 8))
-                elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_sec_alc))
-                elements.append(_tabla_agrupada(df_p, "TIPO DE OBRA", paleta, col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
-                elements.append(Spacer(1, 10))
-                elements.append(_bloque_pendiente_y_estado(
-                    _filtrar_df(df_pen, alc=alc, proy=proy),
-                    _filtrar_df(df_est, alc=alc, proy=proy),
-                    paleta,
-                ))
-
-            for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
-                df_to = _filtrar_df(df_p, tipo=tipo)
-                contratos_tipo = sorted(
-                    df_to["CONTRATO"].dropna().unique().tolist(),
-                    key=lambda x: str(x).upper(),
-                )
-                n_con_t = len(contratos_tipo)
-
-                # Caso 3: El Tipo de Obra tiene un único contrato -> 1 sola página
-                if n_con_t == 1:
-                    cont_unico = contratos_tipo[0]
-                    n_carp_u = int(df_to["CARPETA"].nunique())
-
-                    elements.append(PageBreak())
-                    elements.append(_bloque_encabezado(
-                        f"TIPO DE OBRA  •  {alc}  >  {proy}",
-                        f"{tipo}  —  {cont_unico}",
-                        f"Contrato único  |  Contiene: {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
-                        paleta,
-                    ))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_kpis(df_to, paleta))
-                    elements.append(Spacer(1, 8))
-                    elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                    elements.append(_tabla_agrupada(df_to, "CARPETA", paleta))
-                    elements.append(Spacer(1, 10))
-                    elements.append(_bloque_pendiente_y_estado(
-                        _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo),
-                        _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo),
-                        paleta,
-                    ))
-                else:
-                    elements.append(PageBreak())
-                    elements.append(_bloque_encabezado(
-                        f"TIPO DE OBRA  •  {alc}  >  {proy}",
-                        tipo,
-                        f"Contiene: {n_con_t} Contrato(s)  |  Corte: {corte_gen}",
-                        paleta,
-                    ))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_kpis(df_to, paleta))
-                    elements.append(Spacer(1, 8))
-                    elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_sec_alc))
-                    elements.append(_tabla_agrupada(df_to, "CONTRATO", paleta, col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
-                    elements.append(Spacer(1, 10))
-                    elements.append(_bloque_pendiente_y_estado(
-                        _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo),
-                        _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo),
-                        paleta,
-                    ))
-
-                    for cont in contratos_tipo:
-                        df_ct = _filtrar_df(df_to, cont=cont)
-                        n_carp_c = int(df_ct["CARPETA"].nunique())
-
-                        elements.append(PageBreak())
-                        elements.append(_bloque_encabezado(
-                            f"DETALLE DE CONTRATO  •  {alc}  >  {proy}  >  {tipo}",
-                            cont,
-                            f"Contiene: {n_carp_c} Carpeta(s)  |  Corte: {corte_gen}",
-                            paleta,
-                        ))
-                        elements.append(Spacer(1, 8))
-                        elements.append(_bloque_kpis(df_ct, paleta))
-                        elements.append(Spacer(1, 8))
-                        elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                        elements.append(_tabla_agrupada(df_ct, "CARPETA", paleta))
-                        elements.append(Spacer(1, 10))
-                        elements.append(_bloque_pendiente_y_estado(
-                            _filtrar_df(df_pen, alc=alc, proy=proy, tipo=tipo, cont=cont),
-                            _filtrar_df(df_est, alc=alc, proy=proy, tipo=tipo, cont=cont),
-                            paleta,
-                        ))
 
     doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
     buf.seek(0)
@@ -1911,28 +1034,39 @@ def _render_vista_carpeta(
     res_k = construir_resumen_carpeta(df_t, col_pendiente)
     k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric("📄 Total Documentos", res_k["TOTAL"])
-    k2.metric("✅ Cerrados", res_k["CERRADOS"], help="Incluye documentos anulados")
-    k3.metric("🚫 Anulados", res_k["ANULADOS"])
+    k2.metric("✅ Cerrados", res_k["CERRADOS"], help="Incluye documentos anulados/rechazados")
+    k3.metric("🚫 Anulados / Rech.", res_k["ANULADOS"])
     k4.metric("⏳ Pendientes", res_k["PENDIENTES"])
-    k5.metric("📈 Avance (%)", f"{res_k['AVANCE (%)']:.1f}%")
+    k5.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | Anulado/Rechazado: N/A")
 
     if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos"):
         st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
 
     renderizar_graficos_carpeta(df_t, col_pendiente, nombre_carpeta)
 
-    with st.expander("📌 Tabla Resumen por Estado del Documento", expanded=True):
-        df_res_estado = construir_tabla_resumen_por_estado(df_t, incluir_total=True)
-        st.dataframe(
-            df_res_estado,
-            width="stretch",
-            hide_index=True,
-            column_config=obtener_config_columnas_porcentaje(df_res_estado),
-        )
+    col_res1, col_res2 = st.columns(2)
+    with col_res1:
+        with st.expander("📐 Cuadro Resumen de Avance Físico por Revisiones", expanded=True):
+            df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente)
+            df_rev_vis = df_rev_res.copy()
+            df_rev_vis["AVANCE PONDERADO (%)"] = df_rev_vis["AVANCE PONDERADO (%)"].apply(
+                lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
+            )
+            st.dataframe(df_rev_vis, width="stretch", hide_index=True)
+
+    with col_res2:
+        with st.expander("📌 Tabla Resumen por Estado del Documento", expanded=True):
+            df_res_estado = construir_tabla_resumen_por_estado(df_t, incluir_total=True)
+            st.dataframe(
+                df_res_estado,
+                width="stretch",
+                hide_index=True,
+                column_config=obtener_config_columnas_porcentaje(df_res_estado),
+            )
 
     st.markdown("#### 🔍 Filtros y Detalle Documentario")
     df_c_u = normalizar_columnas_mayusculas(df_c)
-    col_pen_real = _resolver_col_pendiente(df_c_u, col_pendiente)
+    col_pen_real = resolver_col_pendiente(df_c_u, col_pendiente)
     tiene_col_carpeta = "CARPETA" in df_c_u.columns
 
     if tiene_col_carpeta:
@@ -2081,14 +1215,17 @@ if "ultima_actualizacion" not in st.session_state:
 if "ejecutar_sync_acc" not in st.session_state:
     st.session_state.ejecutar_sync_acc = False
 
-periodo_actual = obtener_periodo_actual()
+periodo_hoy = obtener_periodo_actual()
 
 # --- Barra lateral de navegación ---
 with st.sidebar:
     if os.path.exists(RUTA_LOGO):
         st.image(RUTA_LOGO, width=180)
     st.title("📊 Control Documentario")
-    st.caption(f"🗓️ Corte activo: `{periodo_actual}`")
+
+    cortes_bd = listar_cortes_disponibles_bd(30) if bd_disponible() else []
+    opciones_cortes = [periodo_hoy] + [c for c in cortes_bd if c != periodo_hoy]
+    periodo_actual = st.selectbox("🗓️ Corte Histórico:", options=opciones_cortes, index=0)
     st.caption(f"🕒 Última sincronización: {st.session_state.ultima_actualizacion}")
 
     estado_bd = "🟢 Supabase PostgreSQL activo" if bd_disponible() else "⚪ Caché en memoria (sin BD)"
@@ -2105,7 +1242,6 @@ with st.sidebar:
     subproyectos = obtener_subproyectos(alcance_sel) if alcance_sel else []
     sub_sel = st.selectbox("🏗️ Subproyecto", subproyectos, index=0 if subproyectos else None)
 
-    info_sub = ESTRUCTURA_PROYECTOS.get(alcance_sel, {}).get(sub_sel, {}) if (alcance_sel and sub_sel) else {}
     tipos_obra = obtener_tipos_obra(alcance_sel, sub_sel) if (alcance_sel and sub_sel) else []
     tipo_sel = st.selectbox("🔧 Tipo de Obra", tipos_obra, index=0 if tipos_obra else None)
 
@@ -2132,10 +1268,7 @@ if modo_vista == "🔐 Modo Administrador":
     st.stop()
 
 if not alcance_sel or not sub_sel or not tipo_sel or not contrato_sel:
-    st.warning(
-        "Selecciona un Alcance, Subproyecto, Tipo de Obra y Contrato en la barra lateral "
-        "(o entra a **🔐 Modo Administrador** para configurar la estructura)."
-    )
+    st.warning("Selecciona un Alcance, Subproyecto, Tipo de Obra y Contrato en la barra lateral.")
     st.stop()
 
 info_contrato_raw = obtener_info_contrato(alcance_sel, sub_sel, tipo_sel, contrato_sel) or {}
@@ -2161,6 +1294,7 @@ datos_vista = paquete_contrato.get("datos", {})
 datos_completos = paquete_contrato.get("datos_completos", {})
 col_pendiente = paquete_contrato.get("col_pendiente", "PENDIENTE POR")
 diagnosticos = paquete_contrato.get("diagnosticos", {})
+grupos_carpetas = paquete_contrato.get("grupos_carpetas", {})
 
 fecha_export_str = obtener_hora_peru().strftime("%d/%m/%Y %H:%M")
 metadata_base = {
@@ -2186,24 +1320,30 @@ if modo_vista == "📁 Detalle de Contrato":
     if not datos_vista:
         st.info("No hay carpetas configuradas para este contrato en `estructura_proyectos.json`.")
     else:
-        nombres_carpetas = list(datos_vista.keys())
-        etiquetas_tabs = ["📂 Todas las Carpetas"] + [f"📂 {k}" for k in nombres_carpetas]
-        pestanas = st.tabs(etiquetas_tabs)
+        nombres_operativas = [k for k, g in grupos_carpetas.items() if g != "CIERRE DOCUMENTAL"]
+        nombres_cierre = [k for k, g in grupos_carpetas.items() if g == "CIERRE DOCUMENTAL"]
+        nombres_todas = list(datos_vista.keys())
 
-        # Pestaña 0: Todas las Carpetas
-        with pestanas[0]:
+        etiquetas_tabs = ["📂 Todas las Carpetas"]
+        if nombres_cierre:
+            etiquetas_tabs.append("🏁 Cierre Documental")
+        etiquetas_tabs += [f"📂 {k}" for k in nombres_operativas]
+        etiquetas_tabs += [f"🏁 {k}" for k in nombres_cierre]
+
+        pestanas = st.tabs(etiquetas_tabs)
+        idx_tab = 0
+
+        with pestanas[idx_tab]:
             carpetas_sel_todas = st.multiselect(
                 "📂 Selecciona las carpetas a incluir en esta vista:",
-                options=nombres_carpetas,
-                default=nombres_carpetas,
+                options=nombres_todas,
+                default=nombres_todas,
                 key=f"ms_todas_carpetas_{contrato_sel}",
             )
-
             if not carpetas_sel_todas:
-                st.info("Selecciona al menos una carpeta para visualizar los indicadores, gráficos y documentos.")
+                st.info("Selecciona al menos una carpeta.")
             else:
-                dfs_v_all = []
-                dfs_t_all = []
+                dfs_v_all, dfs_t_all = [], []
                 for nom_c in carpetas_sel_todas:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
@@ -2214,25 +1354,46 @@ if modo_vista == "📁 Detalle de Contrato":
                     if not df_ti.empty:
                         dfs_t_all.append(df_ti)
 
-                df_v_todas = (
-                    pd.concat(dfs_v_all, ignore_index=True)
-                    if dfs_v_all
-                    else pd.DataFrame(columns=["CARPETA"] + ORDEN_COLUMNAS_DASHBOARD)
-                )
+                df_v_todas = pd.concat(dfs_v_all, ignore_index=True) if dfs_v_all else pd.DataFrame(columns=["CARPETA"] + ORDEN_COLUMNAS_DASHBOARD)
                 df_t_todas = pd.concat(dfs_t_all, ignore_index=True) if dfs_t_all else df_v_todas.copy()
                 _render_vista_carpeta(
                     nombre_carpeta="Todas las Carpetas",
                     df_c=df_v_todas,
                     df_t=df_t_todas,
                     col_pendiente=col_pendiente,
-                    diag_carp=f"Consolidado de {len(carpetas_sel_todas)} de {len(nombres_carpetas)} carpetas ({len(df_t_todas)} documentos)",
+                    diag_carp=f"Consolidado de {len(carpetas_sel_todas)} carpetas ({len(df_t_todas)} documentos)",
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
                 )
+        idx_tab += 1
 
-        # Pestañas individuales por carpeta
-        for tab, nombre_carpeta in zip(pestanas[1:], nombres_carpetas):
-            with tab:
+        if nombres_cierre:
+            with pestanas[idx_tab]:
+                dfs_v_cie, dfs_t_cie = [], []
+                for nom_c in nombres_cierre:
+                    df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
+                    df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
+                    if not df_vi.empty:
+                        if "CARPETA" not in df_vi.columns:
+                            df_vi.insert(0, "CARPETA", nom_c)
+                        dfs_v_cie.append(df_vi)
+                    if not df_ti.empty:
+                        dfs_t_cie.append(df_ti)
+                df_v_cierre = pd.concat(dfs_v_cie, ignore_index=True) if dfs_v_cie else pd.DataFrame(columns=["CARPETA"] + ORDEN_COLUMNAS_DASHBOARD)
+                df_t_cierre = pd.concat(dfs_t_cie, ignore_index=True) if dfs_t_cie else df_v_cierre.copy()
+                _render_vista_carpeta(
+                    nombre_carpeta="Cierre Documental",
+                    df_c=df_v_cierre,
+                    df_t=df_t_cierre,
+                    col_pendiente=col_pendiente,
+                    diag_carp=f"Apartado Cierre Documental ({len(nombres_cierre)} carpetas, {len(df_t_cierre)} documentos)",
+                    contrato_sel=contrato_sel,
+                    metadata_base=metadata_base,
+                )
+            idx_tab += 1
+
+        for nombre_carpeta in (nombres_operativas + nombres_cierre):
+            with pestanas[idx_tab]:
                 _render_vista_carpeta(
                     nombre_carpeta=nombre_carpeta,
                     df_c=datos_vista[nombre_carpeta],
@@ -2242,11 +1403,11 @@ if modo_vista == "📁 Detalle de Contrato":
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
                 )
+            idx_tab += 1
 
-# --- 2. Consolidado (Multiselección + Botón Aplicar + Barra de Avance) ---
+# --- 2. Consolidado ---
 elif modo_vista == "🗂️ Consolidado":
     st.subheader("🗂️ Consolidado Documentario")
-
     alcances_todos = list(ESTRUCTURA_PROYECTOS.keys()) if isinstance(ESTRUCTURA_PROYECTOS, dict) else []
 
     f1, f2 = st.columns(2)
@@ -2257,41 +1418,18 @@ elif modo_vista == "🗂️ Consolidado":
             default=[alcance_sel] if alcance_sel in alcances_todos else alcances_todos[:1],
             key="cons_ms_alcances",
         )
-
-    subs_disp, _, _ = obtener_opciones_cascada_consolidado(
-        ESTRUCTURA_PROYECTOS, alcances_cons, [], []
-    )
+    subs_disp, _, _ = obtener_opciones_cascada_consolidado(ESTRUCTURA_PROYECTOS, alcances_cons, [], [])
     with f2:
         default_subs = [sub_sel] if sub_sel in subs_disp else subs_disp
-        subs_cons = st.multiselect(
-            "🏗️ Subproyectos",
-            options=subs_disp,
-            default=default_subs,
-            key="cons_ms_subs",
-        )
+        subs_cons = st.multiselect("🏗️ Subproyectos", options=subs_disp, default=default_subs, key="cons_ms_subs")
 
-    _, tipos_disp, _ = obtener_opciones_cascada_consolidado(
-        ESTRUCTURA_PROYECTOS, alcances_cons, subs_cons, []
-    )
+    _, tipos_disp, _ = obtener_opciones_cascada_consolidado(ESTRUCTURA_PROYECTOS, alcances_cons, subs_cons, [])
     f3, f4 = st.columns(2)
     with f3:
-        tipos_cons = st.multiselect(
-            "🔧 Tipos de Obra",
-            options=tipos_disp,
-            default=tipos_disp,
-            key="cons_ms_tipos",
-        )
-
-    _, _, contratos_disp = obtener_opciones_cascada_consolidado(
-        ESTRUCTURA_PROYECTOS, alcances_cons, subs_cons, tipos_cons
-    )
+        tipos_cons = st.multiselect("🔧 Tipos de Obra", options=tipos_disp, default=tipos_disp, key="cons_ms_tipos")
+    _, _, contratos_disp = obtener_opciones_cascada_consolidado(ESTRUCTURA_PROYECTOS, alcances_cons, subs_cons, tipos_cons)
     with f4:
-        contratos_cons = st.multiselect(
-            "📄 Contratos",
-            options=contratos_disp,
-            default=contratos_disp,
-            key="cons_ms_contratos",
-        )
+        contratos_cons = st.multiselect("📄 Contratos", options=contratos_disp, default=contratos_disp, key="cons_ms_contratos")
 
     g_col1, g_col2 = st.columns([3, 1])
     with g_col1:
@@ -2313,23 +1451,18 @@ elif modo_vista == "🗂️ Consolidado":
             tipos_sel=tipos_cons,
             contratos_sel=contratos_cons,
         )
-
         if not contratos_a_consolidar:
             st.warning("Selecciona al menos un Alcance, Subproyecto, Tipo de Obra y Contrato antes de aplicar.")
             st.session_state["consolidado_resultado"] = None
         else:
             total_c = len(contratos_a_consolidar)
             barra = st.progress(0, text=f"Iniciando consolidación de {total_c} contrato(s)...")
-            estado_prog = st.empty()
-
             grupos_dfs = {}
             filas_detalle = []
+            dfs_todos_cons = []
 
             for idx, c_ctx in enumerate(contratos_a_consolidar, start=1):
                 c_nom = c_ctx["_contrato"]
-                estado_prog.caption(
-                    f"🔄 Procesando ({idx}/{total_c}): **{c_ctx['_subproyecto']}** → `{c_nom}`"
-                )
                 res_c = extraer_datos_contrato_completo(
                     contrato_key=f"{c_ctx['_alcance']}::{c_ctx['_subproyecto']}::{c_ctx['_tipo_obra']}::{c_nom}",
                     info_contrato_tuple=_congelar_estructura(c_ctx),
@@ -2339,6 +1472,8 @@ elif modo_vista == "🗂️ Consolidado":
                 cp = res_c.get("col_pendiente", "PENDIENTE POR")
                 for carp_nom, df_full in res_c.get("datos_completos", {}).items():
                     df_full_u = normalizar_columnas_mayusculas(df_full) if df_full is not None else pd.DataFrame()
+                    if not df_full_u.empty:
+                        dfs_todos_cons.append(df_full_u)
                     rk = construir_resumen_carpeta(df_full_u, cp)
                     meta_fila = {
                         "ALCANCE": c_ctx["_alcance"],
@@ -2348,40 +1483,32 @@ elif modo_vista == "🗂️ Consolidado":
                         "CARPETA": carp_nom,
                     }
                     filas_detalle.append({**meta_fila, **rk})
-
                     clave_grupo = meta_fila[agrupar_por]
                     if clave_grupo not in grupos_dfs:
                         grupos_dfs[clave_grupo] = {"dfs": [], "col_pendiente": cp}
                     if not df_full_u.empty:
                         grupos_dfs[clave_grupo]["dfs"].append(df_full_u)
-
-                barra.progress(
-                    idx / total_c,
-                    text=f"Consolidado: {idx}/{total_c} contrato(s) procesados ({int(idx / total_c * 100)}%)",
-                )
+                barra.progress(idx / total_c, text=f"Consolidado: {idx}/{total_c} contrato(s) procesados")
 
             filas_agrupadas = []
             for clave_grupo, info_g in grupos_dfs.items():
                 df_comb = pd.concat(info_g["dfs"], ignore_index=True) if info_g["dfs"] else pd.DataFrame()
                 rk_g = construir_resumen_carpeta(df_comb, info_g["col_pendiente"])
-                filas_agrupadas.append({
-                    agrupar_por: clave_grupo,
-                    **rk_g,
-                })
+                filas_agrupadas.append({agrupar_por: clave_grupo, **rk_g})
 
             barra.empty()
-            estado_prog.empty()
-
+            df_todos_comb = pd.concat(dfs_todos_cons, ignore_index=True) if dfs_todos_cons else pd.DataFrame()
             st.session_state["consolidado_resultado"] = {
                 "df_agrupado": pd.DataFrame(filas_agrupadas),
                 "df_detalle": pd.DataFrame(filas_detalle),
+                "df_revisiones": construir_resumen_avance_revisiones(df_todos_comb),
                 "agrupar_por": agrupar_por,
                 "meta": {
                     "fecha": fecha_export_str,
-                    "alcance": ", ".join(alcances_cons) if alcances_cons else "Ninguno",
-                    "subproyecto": ", ".join(subs_cons) if subs_cons else "Ninguno",
-                    "tipo_obra": ", ".join(tipos_cons) if tipos_cons else "Ninguno",
-                    "contrato": ", ".join(contratos_cons) if contratos_cons else "Ninguno",
+                    "alcance": ", ".join(alcances_cons),
+                    "subproyecto": ", ".join(subs_cons),
+                    "tipo_obra": ", ".join(tipos_cons),
+                    "contrato": ", ".join(contratos_cons),
                 },
                 "total_contratos": total_c,
             }
@@ -2390,23 +1517,34 @@ elif modo_vista == "🗂️ Consolidado":
     if res_cons and not res_cons["df_agrupado"].empty:
         df_agrupado = res_cons["df_agrupado"]
         df_detalle = res_cons["df_detalle"]
+        df_rev_cons = res_cons.get("df_revisiones", pd.DataFrame())
         agrup_actual = res_cons["agrupar_por"]
         meta_cons = res_cons["meta"]
 
-        st.success(f"✅ Consolidado generado sobre **{res_cons['total_contratos']}** contrato(s), agrupado por **{agrup_actual}**.")
-
         tot_s = int(df_agrupado["TOTAL"].sum())
         cer_s = int(df_agrupado["CERRADOS"].sum())
-        anu_s = int(df_agrupado["ANULADOS"].sum()) if "ANULADOS" in df_agrupado.columns else 0
+        anu_s = int(df_agrupado["ANULADOS"].sum())
         pen_s = int(df_agrupado["PENDIENTES"].sum())
-        av_s = round(cer_s / tot_s * 100, 1) if tot_s > 0 else 0.0
+        av_s = 0.0
+        if not df_rev_cons.empty:
+            fila_tot_rev = df_rev_cons[df_rev_cons["CATEGORÍA DE REVISIÓN"] == "TOTAL BASE CÁLCULO (VÁLIDOS)"]
+            if not fila_tot_rev.empty:
+                av_s = float(fila_tot_rev["AVANCE PONDERADO (%)"].iloc[0])
 
         ks1, ks2, ks3, ks4, ks5 = st.columns(5)
         ks1.metric("📄 Total Documentos", tot_s)
-        ks2.metric("✅ Cerrados", cer_s, help="Incluye documentos anulados")
-        ks3.metric("🚫 Anulados", anu_s)
+        ks2.metric("✅ Cerrados", cer_s)
+        ks3.metric("🚫 Anulados / Rech.", anu_s)
         ks4.metric("⏳ Pendientes", pen_s)
-        ks5.metric("📈 Avance Global", f"{av_s:.1f}%")
+        ks5.metric("📈 Avance Físico Global", f"{av_s:.1f}%")
+
+        if not df_rev_cons.empty:
+            with st.expander("📐 Cuadro Resumen Consolidado de Avance Físico por Revisiones", expanded=True):
+                df_rev_vis = df_rev_cons.copy()
+                df_rev_vis["AVANCE PONDERADO (%)"] = df_rev_vis["AVANCE PONDERADO (%)"].apply(
+                    lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
+                )
+                st.dataframe(df_rev_vis, width="stretch", hide_index=True)
 
         fig_s = px.bar(
             df_agrupado,
@@ -2414,7 +1552,7 @@ elif modo_vista == "🗂️ Consolidado":
             y=["CERRADOS", "PENDIENTES"],
             barmode="stack",
             color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
-            title=f"📊 Avance Consolidado por {agrup_actual.title()}",
+            title=f"📊 Estado Documentario Consolidado por {agrup_actual.title()}",
         )
         fig_s.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
         st.plotly_chart(fig_s, width="stretch")
@@ -2440,12 +1578,7 @@ elif modo_vista == "🗂️ Consolidado":
         c_dl1, c_dl2 = st.columns(2)
         c_dl1.download_button(
             label="📥 Descargar Consolidado (Excel)",
-            data=exportar_df_a_excel(
-                df_agrupado,
-                f"Consolidado Documentario - Agrupado por {agrup_actual}",
-                meta_cons,
-                RUTA_LOGO,
-            ),
+            data=exportar_df_a_excel(df_agrupado, f"Consolidado Documentario - {agrup_actual}", meta_cons, RUTA_LOGO),
             file_name=f"{nombre_archivo_cons}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_cons_sub_xlsx",
@@ -2453,12 +1586,7 @@ elif modo_vista == "🗂️ Consolidado":
         )
         c_dl2.download_button(
             label="📄 Descargar Consolidado (PDF)",
-            data=exportar_df_a_pdf(
-                df_agrupado,
-                f"Consolidado Documentario - Agrupado por {agrup_actual}",
-                meta_cons,
-                RUTA_LOGO,
-            ),
+            data=exportar_df_a_pdf(df_agrupado, f"Consolidado Documentario - {agrup_actual}", meta_cons, RUTA_LOGO),
             file_name=f"{nombre_archivo_cons}.pdf",
             mime="application/pdf",
             key="dl_cons_sub_pdf",
@@ -2470,18 +1598,12 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v1"
 
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_ejecutivo_v2"
-    if (
-        "reporte_global_df" not in st.session_state
-        or "reporte_global_estados_df" not in st.session_state
-        or "reporte_global_pendientes_df" not in st.session_state
-        or st.session_state.get("reporte_global_corte") != clave_corte_global
-    ):
+    if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
         filas_glob = []
-        filas_estados = []
-        filas_pendientes = []
+        dfs_glob_all = []
         total_items = len(items_glob)
         barra_g = st.progress(0, text="Cargando resumen global desde Supabase...")
 
@@ -2496,6 +1618,7 @@ elif modo_vista == "🌐 Reporte Global":
                     "nombre_pestana": item_c["carpeta"],
                     "url": item_c["url"],
                     "longitud_maxima": item_c["longitud_maxima"],
+                    "grupo_carpeta": item_c["grupo_carpeta"],
                 }],
                 "urls_excluidas": item_c["urls_excluidas"],
                 "campos_personalizados": item_c["config_sub"].get("campos_personalizados", {}),
@@ -2510,249 +1633,83 @@ elif modo_vista == "🌐 Reporte Global":
             )
             cp = paq.get("col_pendiente", "PENDIENTE POR")
             df_full = paq.get("datos_completos", {}).get(item_c["carpeta"], pd.DataFrame())
+            if df_full is not None and not df_full.empty:
+                dfs_glob_all.append(df_full)
             rk = construir_resumen_carpeta(df_full, cp)
             filas_glob.append({
                 "ALCANCE": item_c["alcance"],
                 "PROYECTO": item_c["subproyecto"],
                 "TIPO DE OBRA": item_c["tipo_obra"],
                 "CONTRATO": item_c["contrato"],
+                "APARTADO": item_c["grupo_carpeta"],
                 "CARPETA": item_c["carpeta"],
                 **rk,
             })
-
-            if df_full is not None and not df_full.empty:
-                df_full_u = normalizar_columnas_mayusculas(df_full)
-                if "ESTADO" in df_full_u.columns:
-                    s_est = (
-                        df_full_u["ESTADO"]
-                        .fillna("")
-                        .astype(str)
-                        .str.strip()
-                        .replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
-                    )
-                    for est_nom, cnt in s_est.value_counts().items():
-                        filas_estados.append({
-                            "ALCANCE": item_c["alcance"],
-                            "PROYECTO": item_c["subproyecto"],
-                            "TIPO DE OBRA": item_c["tipo_obra"],
-                            "CONTRATO": item_c["contrato"],
-                            "CARPETA": item_c["carpeta"],
-                            "ESTADO": est_nom,
-                            "CANTIDAD": int(cnt),
-                        })
-
-                col_pen_real = _resolver_col_pendiente(df_full_u, cp)
-                if col_pen_real:
-                    s_pen = (
-                        df_full_u[col_pen_real]
-                        .fillna("")
-                        .astype(str)
-                        .str.strip()
-                        .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
-                    )
-                    mask_anu = _obtener_mascara_anulados(df_full_u, cp)
-                    s_pen = s_pen.mask(mask_anu, "ANULADO")
-                    for pen_nom, cnt in s_pen.value_counts().items():
-                        filas_pendientes.append({
-                            "ALCANCE": item_c["alcance"],
-                            "PROYECTO": item_c["subproyecto"],
-                            "TIPO DE OBRA": item_c["tipo_obra"],
-                            "CONTRATO": item_c["contrato"],
-                            "CARPETA": item_c["carpeta"],
-                            "PENDIENTE POR": pen_nom,
-                            "CANTIDAD": int(cnt),
-                        })
-
-            barra_g.progress(
-                idx / max(1, total_items),
-                text=f"Cargando global: {idx}/{total_items} carpetas ({int(idx / max(1, total_items) * 100)}%)",
-            )
+            barra_g.progress(idx / max(1, total_items), text=f"Cargando global: {idx}/{total_items} carpetas")
 
         barra_g.empty()
+        df_concat_g = pd.concat(dfs_glob_all, ignore_index=True) if dfs_glob_all else pd.DataFrame()
         st.session_state["reporte_global_df"] = pd.DataFrame(filas_glob)
-        st.session_state["reporte_global_estados_df"] = pd.DataFrame(filas_estados)
-        st.session_state["reporte_global_pendientes_df"] = pd.DataFrame(filas_pendientes)
+        st.session_state["reporte_global_rev_df"] = construir_resumen_avance_revisiones(df_concat_g)
         st.session_state["reporte_global_corte"] = clave_corte_global
 
-    df_glob_base = st.session_state.get("reporte_global_df", pd.DataFrame())
-    df_est_base = st.session_state.get("reporte_global_estados_df", pd.DataFrame())
-    df_pen_base = st.session_state.get("reporte_global_pendientes_df", pd.DataFrame())
+    df_glob = st.session_state.get("reporte_global_df", pd.DataFrame())
+    df_rev_glob = st.session_state.get("reporte_global_rev_df", pd.DataFrame())
 
-    if not df_glob_base.empty:
-        st.markdown("#### 🔍 Filtros del Reporte Global")
-        fg1, fg2, fg3, fg4, fg5 = st.columns(5)
+    if not df_glob.empty:
+        tot_g = int(df_glob["TOTAL"].sum())
+        cer_g = int(df_glob["CERRADOS"].sum())
+        anu_g = int(df_glob["ANULADOS"].sum())
+        pen_g = int(df_glob["PENDIENTES"].sum())
+        av_g = 0.0
+        if not df_rev_glob.empty:
+            fila_t = df_rev_glob[df_rev_glob["CATEGORÍA DE REVISIÓN"] == "TOTAL BASE CÁLCULO (VÁLIDOS)"]
+            if not fila_t.empty:
+                av_g = float(fila_t["AVANCE PONDERADO (%)"].iloc[0])
 
-        alc_opts = sorted(df_glob_base["ALCANCE"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-        f_alc = fg1.multiselect("Alcance", alc_opts, default=[], placeholder="Todos", key="glob_f_alc")
-        df_tmp = df_glob_base[df_glob_base["ALCANCE"].isin(f_alc)] if f_alc else df_glob_base
+        kg1, kg2, kg3, kg4, kg5 = st.columns(5)
+        kg1.metric("📄 Total Global", tot_g)
+        kg2.metric("✅ Cerrados", cer_g)
+        kg3.metric("🚫 Anulados / Rech.", anu_g)
+        kg4.metric("⏳ Pendientes", pen_g)
+        kg5.metric("📈 Avance Físico Global", f"{av_g:.1f}%")
 
-        proy_opts = sorted(df_tmp["PROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-        f_proy = fg2.multiselect("Proyecto", proy_opts, default=[], placeholder="Todos", key="glob_f_proy")
-        df_tmp = df_tmp[df_tmp["PROYECTO"].isin(f_proy)] if f_proy else df_tmp
-
-        tipo_opts = sorted(df_tmp["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-        f_tipo = fg3.multiselect("Tipo de Obra", tipo_opts, default=[], placeholder="Todos", key="glob_f_tipo")
-        df_tmp = df_tmp[df_tmp["TIPO DE OBRA"].isin(f_tipo)] if f_tipo else df_tmp
-
-        cont_opts = sorted(df_tmp["CONTRATO"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-        f_cont = fg4.multiselect("Contrato", cont_opts, default=[], placeholder="Todos", key="glob_f_cont")
-        df_tmp = df_tmp[df_tmp["CONTRATO"].isin(f_cont)] if f_cont else df_tmp
-
-        carp_opts = sorted(df_tmp["CARPETA"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-        f_carp = fg5.multiselect("Carpeta", carp_opts, default=[], placeholder="Todas", key="glob_f_carp")
-        df_glob = df_tmp[df_tmp["CARPETA"].isin(f_carp)].copy() if f_carp else df_tmp.copy()
-
-        def _aplicar_filtros_glob(df_src: pd.DataFrame) -> pd.DataFrame:
-            if df_src is None or df_src.empty:
-                return pd.DataFrame()
-            out = df_src.copy()
-            if f_alc:
-                out = out[out["ALCANCE"].isin(f_alc)]
-            if f_proy:
-                out = out[out["PROYECTO"].isin(f_proy)]
-            if f_tipo:
-                out = out[out["TIPO DE OBRA"].isin(f_tipo)]
-            if f_cont:
-                out = out[out["CONTRATO"].isin(f_cont)]
-            if f_carp:
-                out = out[out["CARPETA"].isin(f_carp)]
-            return out
-
-        df_est_f = _aplicar_filtros_glob(df_est_base)
-        df_pen_f = _aplicar_filtros_glob(df_pen_base)
-
-        if df_glob.empty:
-            st.warning("No hay registros para los filtros seleccionados.")
-        else:
-            tot_g = int(df_glob["TOTAL"].sum())
-            cer_g = int(df_glob["CERRADOS"].sum())
-            anu_g = int(df_glob["ANULADOS"].sum()) if "ANULADOS" in df_glob.columns else 0
-            pen_g = int(df_glob["PENDIENTES"].sum())
-            av_g = round(cer_g / tot_g * 100, 1) if tot_g > 0 else 0.0
-
-            kg1, kg2, kg3, kg4, kg5 = st.columns(5)
-            kg1.metric("📄 Total Global", tot_g)
-            kg2.metric("✅ Cerrados", cer_g, help="Incluye documentos anulados")
-            kg3.metric("🚫 Anulados", anu_g)
-            kg4.metric("⏳ Pendientes", pen_g)
-            kg5.metric("📈 Avance Global", f"{av_g:.1f}%")
-
-            gg1, gg2 = st.columns(2)
-            with gg1:
-                df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
-                fig_g = px.bar(
-                    df_graf_g,
-                    x="PROYECTO",
-                    y=["CERRADOS", "PENDIENTES"],
-                    barmode="stack",
-                    color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
-                    title="📊 Estado Documentario Global por Proyecto",
+        if not df_rev_glob.empty:
+            with st.expander("📐 Cuadro Resumen Global de Avance Físico por Revisiones", expanded=True):
+                df_rev_g_vis = df_rev_glob.copy()
+                df_rev_g_vis["AVANCE PONDERADO (%)"] = df_rev_g_vis["AVANCE PONDERADO (%)"].apply(
+                    lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
                 )
-                fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
-                st.plotly_chart(fig_g, width="stretch", key="graf_glob_proy")
+                st.dataframe(df_rev_g_vis, width="stretch", hide_index=True)
 
-            with gg2:
-                if not df_est_f.empty:
-                    df_est_res = (
-                        df_est_f.groupby("ESTADO", as_index=False)["CANTIDAD"]
-                        .sum()
-                        .sort_values("CANTIDAD", ascending=False)
-                    )
-                    tot_est = int(df_est_res["CANTIDAD"].sum())
-                    df_est_res["PORCENTAJE (%)"] = (
-                        (df_est_res["CANTIDAD"] / max(1, tot_est) * 100).round(1)
-                    )
-                    fig_ge = px.bar(
-                        df_est_res,
-                        x="ESTADO",
-                        y="CANTIDAD",
-                        color="ESTADO",
-                        text="CANTIDAD",
-                        title="📊 Distribución Global por Estado",
-                    )
-                    fig_ge.update_traces(textposition="outside")
-                    fig_ge.update_layout(
-                        showlegend=False,
-                        height=360,
-                        xaxis_title="",
-                        yaxis_title="Documentos",
-                    )
-                    st.plotly_chart(fig_ge, width="stretch", key="graf_glob_est")
-                else:
-                    df_est_res = pd.DataFrame(columns=["ESTADO", "CANTIDAD", "PORCENTAJE (%)"])
+        df_glob_tabular = formatear_tabla_tabular(
+            df_glob,
+            ["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO", "APARTADO"],
+        )
+        st.dataframe(
+            df_glob_tabular,
+            width="stretch",
+            hide_index=True,
+            column_config=obtener_config_columnas_porcentaje(df_glob_tabular),
+        )
 
-            if not df_est_res.empty:
-                with st.expander("📌 Tabla Resumen Global por Estado del Documento", expanded=True):
-                    df_est_tabla = pd.concat(
-                        [
-                            df_est_res,
-                            pd.DataFrame([{
-                                "ESTADO": "TOTAL",
-                                "CANTIDAD": int(df_est_res["CANTIDAD"].sum()),
-                                "PORCENTAJE (%)": 100.0,
-                            }]),
-                        ],
-                        ignore_index=True,
-                    )
-                    st.dataframe(
-                        df_est_tabla,
-                        width="stretch",
-                        hide_index=True,
-                        column_config=obtener_config_columnas_porcentaje(df_est_tabla),
-                    )
-
-            st.markdown("#### 📋 Resumen Global en Formato Tabular")
-            df_glob_tabular = formatear_tabla_tabular(
-                df_glob,
-                ["ALCANCE", "PROYECTO", "TIPO DE OBRA", "CONTRATO"],
-            )
-            st.dataframe(
-                df_glob_tabular,
-                width="stretch",
-                hide_index=True,
-                column_config=obtener_config_columnas_porcentaje(df_glob_tabular),
-            )
-
-            c_gdl1, c_gdl2, c_gdl3 = st.columns(3)
-            c_gdl1.download_button(
-                label="📥 Descargar Reporte Global (Excel)",
-                data=exportar_df_a_excel(df_glob_tabular, "Reporte Global", metadata_base, RUTA_LOGO),
-                file_name="Reporte_Global_ACC.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="dl_global_xlsx",
-                width="stretch",
-            )
-            c_gdl2.download_button(
-                label="📄 Descargar Tabla Global (PDF)",
-                data=exportar_df_a_pdf(df_glob_tabular, "Reporte Global", metadata_base, RUTA_LOGO),
-                file_name="Reporte_Global_ACC.pdf",
-                mime="application/pdf",
-                key="dl_global_pdf",
-                width="stretch",
-            )
-            if c_gdl3.button("📑 Generar Reporte Ejecutivo (PDF)", type="primary", width="stretch", key="btn_gen_ejecutivo"):
-                with st.spinner("Generando Reporte Ejecutivo en PDF..."):
-                    meta_ej = {
-                        "fecha": fecha_export_str,
-                        "corte": periodo_actual,
-                    }
-                    st.session_state["pdf_ejecutivo_bytes"] = exportar_reporte_ejecutivo_pdf(
-                        df_glob=df_glob,
-                        df_est=df_est_f,
-                        df_pen=df_pen_f,
-                        metadata=meta_ej,
-                        ruta_logo=RUTA_LOGO,
-                    )
-
-            if st.session_state.get("pdf_ejecutivo_bytes"):
-                st.download_button(
-                    label="⬇️ Descargar Reporte Ejecutivo (PDF Listo)",
-                    data=st.session_state["pdf_ejecutivo_bytes"],
-                    file_name=f"Reporte_Ejecutivo_SHP_{periodo_actual}.pdf",
-                    mime="application/pdf",
-                    key="dl_ejecutivo_pdf",
-                    width="stretch",
-                )
+        c_gdl1, c_gdl2 = st.columns(2)
+        c_gdl1.download_button(
+            label="📥 Descargar Reporte Global (Excel)",
+            data=exportar_df_a_excel(df_glob_tabular, "Reporte Global", metadata_base, RUTA_LOGO),
+            file_name="Reporte_Global_ACC.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_global_xlsx",
+            width="stretch",
+        )
+        c_gdl2.download_button(
+            label="📄 Descargar Tabla Global (PDF)",
+            data=exportar_df_a_pdf(df_glob_tabular, "Reporte Global", metadata_base, RUTA_LOGO),
+            file_name="Reporte_Global_ACC.pdf",
+            mime="application/pdf",
+            key="dl_global_pdf",
+            width="stretch",
+        )
     else:
         st.info("No hay contratos configurados o datos disponibles para el corte actual.")
 
@@ -2802,7 +1759,7 @@ elif modo_vista == "🛠️ Constructor Dinámico":
                         f"Reporte Dinámico - {contrato_sel}",
                         metadata_base,
                         RUTA_LOGO,
-                        col_pendiente if _resolver_col_pendiente(df_pers_final, col_pendiente) else None,
+                        col_pendiente if resolver_col_pendiente(df_pers_final, col_pendiente) else None,
                     )
                     st.download_button(
                         label="📥 Descargar Reporte Dinámico (Excel)",
@@ -2819,7 +1776,7 @@ elif modo_vista == "🛠️ Constructor Dinámico":
                         f"Reporte Dinámico - {contrato_sel}",
                         metadata_base,
                         RUTA_LOGO,
-                        col_pendiente if _resolver_col_pendiente(df_pers_final, col_pendiente) else None,
+                        col_pendiente if resolver_col_pendiente(df_pers_final, col_pendiente) else None,
                     )
                     st.download_button(
                         label="📄 Descargar Reporte Dinámico (PDF)",
