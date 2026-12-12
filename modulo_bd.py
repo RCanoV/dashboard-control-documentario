@@ -102,6 +102,58 @@ def _limpiar_valor(val):
     return val
 
 
+def limpiar_carpeta_corte_bd(periodo_corte: str, contrato: str, carpeta: str = None):
+    """Elimina registros previos antes de reescribir cuando cambia longitud_maxima."""
+    if not bd_disponible():
+        return
+    inicializar_bd()
+    with obtener_conexion() as conn:
+        with conn.cursor() as cur:
+            if carpeta:
+                cur.execute(
+                    "DELETE FROM documentos_acc WHERE periodo_corte = %s AND contrato = %s AND carpeta = %s",
+                    (periodo_corte, contrato, carpeta),
+                )
+            else:
+                cur.execute(
+                    "DELETE FROM documentos_acc WHERE periodo_corte = %s AND contrato = %s",
+                    (periodo_corte, contrato),
+                )
+        conn.commit()
+
+
+def depurar_cortes_antiguos_bd(dias_retencion: int = 30) -> int:
+    """Elimina cortes de Supabase con más de `dias_retencion` días."""
+    if not bd_disponible():
+        return 0
+    inicializar_bd()
+    with obtener_conexion() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM documentos_acc WHERE actualizado_en < NOW() - (%s || ' days')::interval",
+                (str(int(dias_retencion)),),
+            )
+            eliminados = cur.rowcount
+        conn.commit()
+    return eliminados
+
+
+def listar_cortes_disponibles_bd(limite: int = 30) -> list[str]:
+    if not bd_disponible():
+        return []
+    try:
+        inicializar_bd()
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT DISTINCT periodo_corte FROM documentos_acc ORDER BY periodo_corte DESC LIMIT %s",
+                    (int(limite),),
+                )
+                return [r[0] for r in cur.fetchall() if r and r[0]]
+    except Exception:
+        return []
+
+
 def guardar_documentos_bd(
     df_todo: pd.DataFrame,
     periodo_corte: str,
@@ -109,12 +161,19 @@ def guardar_documentos_bd(
     subproyecto: str,
     tipo_obra: str,
     contrato: str,
-    carpeta: str
+    carpeta: str,
+    reemplazar_carpeta: bool = False,
 ) -> int:
-    if df_todo is None or df_todo.empty or not bd_disponible():
+    if not bd_disponible():
         return 0
 
     inicializar_bd()
+    if reemplazar_carpeta:
+        limpiar_carpeta_corte_bd(periodo_corte, contrato, carpeta)
+
+    if df_todo is None or df_todo.empty:
+        return 0
+
     columnas_fijas = {
         "CARPETA", "CODIGO", "REV", "DESCRIPCION", "FECHA",
         "ESTADO", "PENDIENTE POR", "DIAS", "RUTA_EN_AUTODESK",
