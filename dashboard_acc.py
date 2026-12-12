@@ -687,11 +687,69 @@ def color_barra_responsable(valor: str) -> str:
     return "#6c757d"
 
 
+def renderizar_grafico_avance_revisiones(df_rev_res: pd.DataFrame, clave_unica: str, titulo: str = "📐 Avance Físico por Revisiones"):
+    """Renderiza el gráfico de avance físico y cantidad de documentos por categoría de revisión."""
+    if df_rev_res is None or df_rev_res.empty:
+        return
+
+    df_graf = df_rev_res[
+        ~df_rev_res["CATEGORÍA DE REVISIÓN"].str.startswith("TOTAL BASE", na=False)
+    ].copy()
+    if df_graf.empty:
+        return
+
+    mapa_etiquetas = {
+        "Revisión Literal (A, B, C...)": "Literal (65%)",
+        "Revisión Numérica Abierta (0, 1, 2...)": "Numérica Abierta (95%)",
+        "Revisión Numérica Cerrada (0, 1, 2... - CERRADO)": "Numérica Cerrada (100%)",
+        "Sin Revisión Definida": "Sin Revisión (0%)",
+        "Excluidos del Avance (Anulados / Rechazados)": "Excluidos (N/A)",
+    }
+    mapa_colores = {
+        "Literal (65%)": "#f59e0b",
+        "Numérica Abierta (95%)": "#3b82f6",
+        "Numérica Cerrada (100%)": "#10b981",
+        "Sin Revisión (0%)": "#9ca3af",
+        "Excluidos (N/A)": "#6b7280",
+    }
+
+    df_graf["CATEGORIA_CORTA"] = df_graf["CATEGORÍA DE REVISIÓN"].map(
+        lambda x: mapa_etiquetas.get(x, x)
+    )
+    df_graf["TEXTO_BARRA"] = df_graf.apply(
+        lambda r: (
+            f"{int(r['DOCUMENTOS'])} docs (N/A)"
+            if pd.isna(r["AVANCE PONDERADO (%)"])
+            else f"{int(r['DOCUMENTOS'])} docs ({float(r['AVANCE PONDERADO (%)']):.1f}%)"
+        ),
+        axis=1,
+    )
+
+    fig_rev = px.bar(
+        df_graf,
+        x="CATEGORIA_CORTA",
+        y="DOCUMENTOS",
+        color="CATEGORIA_CORTA",
+        color_discrete_map=mapa_colores,
+        text="TEXTO_BARRA",
+        title=titulo,
+    )
+    fig_rev.update_traces(textposition="outside")
+    fig_rev.update_layout(
+        showlegend=False,
+        height=340,
+        margin=dict(l=10, r=10, t=45, b=10),
+        xaxis_title="",
+        yaxis_title="Cantidad de Documentos",
+    )
+    st.plotly_chart(fig_rev, width="stretch", key=f"graf_rev_{clave_unica}")
+
+
 def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_carpeta: str):
     if df_t is None or df_t.empty:
         return
 
-    g1, g2 = st.columns(2)
+    g1, g2, g3 = st.columns(3)
     with g1:
         col_pen_real = resolver_col_pendiente(df_t, col_pendiente)
         if col_pen_real:
@@ -710,7 +768,7 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
                 color="RESPONSABLE",
                 color_discrete_map=mapa_colores,
                 text="CANTIDAD",
-                title=f"📊 Distribución por Responsable — {nombre_carpeta}",
+                title=f"📊 Por Responsable — {nombre_carpeta}",
             )
             fig_p.update_traces(textposition="outside")
             fig_p.update_layout(
@@ -731,7 +789,7 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
                 y="CANTIDAD",
                 color="ESTADO",
                 text="CANTIDAD",
-                title=f"📊 Distribución por Estado — {nombre_carpeta}",
+                title=f"📊 Por Estado — {nombre_carpeta}",
             )
             fig_e.update_traces(textposition="outside")
             fig_e.update_layout(
@@ -742,6 +800,14 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
                 yaxis_title="Documentos",
             )
             st.plotly_chart(fig_e, width="stretch", key=f"graf_est_{nombre_carpeta}")
+
+    with g3:
+        df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente)
+        renderizar_grafico_avance_revisiones(
+            df_rev_res,
+            clave_unica=f"carp_{nombre_carpeta}",
+            titulo=f"📐 Avance por Revisión — {nombre_carpeta}",
+        )
 
 
 def preparar_df_con_links(df_vista: pd.DataFrame, df_full: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -1546,16 +1612,24 @@ elif modo_vista == "🗂️ Consolidado":
                 )
                 st.dataframe(df_rev_vis, width="stretch", hide_index=True)
 
-        fig_s = px.bar(
-            df_agrupado,
-            x=agrup_actual,
-            y=["CERRADOS", "PENDIENTES"],
-            barmode="stack",
-            color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
-            title=f"📊 Estado Documentario Consolidado por {agrup_actual.title()}",
-        )
-        fig_s.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
-        st.plotly_chart(fig_s, width="stretch")
+        gc1, gc2 = st.columns(2)
+        with gc1:
+            fig_s = px.bar(
+                df_agrupado,
+                x=agrup_actual,
+                y=["CERRADOS", "PENDIENTES"],
+                barmode="stack",
+                color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
+                title=f"📊 Estado Documentario por {agrup_actual.title()}",
+            )
+            fig_s.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
+            st.plotly_chart(fig_s, width="stretch", key="graf_cons_estado")
+        with gc2:
+            renderizar_grafico_avance_revisiones(
+                df_rev_cons,
+                clave_unica="consolidado_rev",
+                titulo="📐 Avance Físico Consolidado por Revisiones",
+            )
 
         st.markdown(f"#### 📋 Resumen Agrupado por {agrup_actual}")
         st.dataframe(
@@ -1598,7 +1672,7 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v1"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v2"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -1673,6 +1747,26 @@ elif modo_vista == "🌐 Reporte Global":
         kg3.metric("🚫 Anulados / Rech.", anu_g)
         kg4.metric("⏳ Pendientes", pen_g)
         kg5.metric("📈 Avance Físico Global", f"{av_g:.1f}%")
+
+        gg1, gg2 = st.columns(2)
+        with gg1:
+            df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
+            fig_g = px.bar(
+                df_graf_g,
+                x="PROYECTO",
+                y=["CERRADOS", "PENDIENTES"],
+                barmode="stack",
+                color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
+                title="📊 Estado Documentario Global por Proyecto",
+            )
+            fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
+            st.plotly_chart(fig_g, width="stretch", key="graf_glob_proy")
+        with gg2:
+            renderizar_grafico_avance_revisiones(
+                df_rev_glob,
+                clave_unica="global_rev",
+                titulo="📐 Avance Físico Global por Revisiones",
+            )
 
         if not df_rev_glob.empty:
             with st.expander("📐 Cuadro Resumen Global de Avance Físico por Revisiones", expanded=True):
