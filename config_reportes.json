@@ -8550,22 +8550,23 @@
     },
     "998316 Nuevo Muelle SN - C466 - AS BUILT": {
         "activo": true,
+        "incluir_resumen_estado": true,
+        "modo_envio": "☁️ Nube (GitHub + Gmail)",
         "filtro_alcance": [
             "Proyectos Mayores"
         ],
         "filtro_subproyecto": [
             "998316 Nuevo Muelle San Nicolas"
         ],
-        "filtro_contrato": [
-            "CGI-SHP-066-2025 Construccion Nuevo Muelle SN"
-        ],
+        "filtro_contrato": [],
         "carpetas_seleccionadas": [
             {
                 "alcance": "Proyectos Mayores",
                 "subproyecto": "998316 Nuevo Muelle San Nicolas",
                 "tipo_obra": "EPC Nuevo Muelle",
-                "contrato": "CGI-SHP-066-2025 Construccion Nuevo Muelle SN",
+                "contrato": "CGI-SHP-066-2024 Construccion Nuevo Muelle SN",
                 "carpeta": "Planos As Built",
+                "grupo_carpeta": "OPERATIVA",
                 "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.JYeXkA13Quiif-P-f5Ea5g&viewModel=detail&moduleId=folders",
                 "longitud_maxima": 30,
                 "config_sub": {
@@ -8582,7 +8583,8 @@
                     "id_campo_fecha": "10295607",
                     "id_campo_pendiente": "10295608"
                 },
-                "urls_excluidas": []
+                "urls_excluidas": [],
+                "ruta_guardado_local": ""
             }
         ],
         "condiciones_filtro": [
@@ -8630,9 +8632,7 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ],
-        "modo_envio": "☁️ Nube (GitHub + Gmail)",
-        "incluir_resumen_estado": true
+        ]
     },
     "I-26A40 -SISTEMA COMPENSACION - PENDIENTE MUTUDA": {
         "activo": true,
