@@ -292,13 +292,24 @@ def construir_resumen_ejecutivo(hojas_info: list):
     anulados_global = 0
     norec_global = 0
     dfs_todos = []
+    ent_por_carpeta = {}
 
     for info in hojas_info:
-        df_full = info["df_full"]
-        dfs_todos.append(df_full)
-        col_pen = resolver_col_pendiente(df_full, info["col_pendiente"])
+        df_full = info["df_full"].copy()
         meta = info["metadatos"]
+        carp_label = (
+            f"{meta['contrato']} - {meta['carpeta']}"
+            if len({h["metadatos"]["contrato"] for h in hojas_info}) > 1
+            else meta["carpeta"]
+        )
+        if not df_full.empty:
+            df_full["CARPETA"] = carp_label
+            dfs_todos.append(df_full)
+
+        col_pen = resolver_col_pendiente(df_full, info["col_pendiente"])
         cant_esp = _parsear_entregables_seguro(info.get("cantidad_entregables", 0))
+        if cant_esp > 0:
+            ent_por_carpeta[carp_label] = ent_por_carpeta.get(carp_label, 0) + cant_esp
 
         encontrados_carp = len(df_full)
         mask_excl = obtener_mascara_anulados_o_rechazados(df_full, info["col_pendiente"])
@@ -376,7 +387,11 @@ def construir_resumen_ejecutivo(hojas_info: list):
     av_glob_serie = pd.to_numeric(df_concat_global.get("AVANCE_FISICO", pd.Series(dtype=float)), errors="coerce").dropna()
     denom_fis_global = len(av_glob_serie) + norec_global
     avance_fisico_global = round(float(av_glob_serie.sum()) / denom_fis_global, 1) if denom_fis_global > 0 else 0.0
-    df_resumen_revisiones = construir_resumen_avance_revisiones(df_concat_global, no_recibidos_extra=norec_global)
+    df_resumen_revisiones = construir_resumen_avance_revisiones(
+        df_concat_global,
+        no_recibidos_extra=norec_global,
+        entregables_por_carpeta=ent_por_carpeta,
+    )
 
     kpis = {
         "total": total_global,
@@ -445,11 +460,12 @@ def generar_grafico_resumen(
 
     tiene_rev = df_resumen_revisiones is not None and not df_resumen_revisiones.empty
     if tiene_rev:
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 3.8), gridspec_kw={"width_ratios": [1.3, 1.0]})
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 4.0), gridspec_kw={"width_ratios": [1.15, 1.15]})
     else:
         fig, ax1 = plt.subplots(figsize=(9, 3.4))
         ax2 = None
 
+    # Panel 1: Estado Documentario por Carpeta y Responsable
     etiquetas = [
         f"{row['Contrato'][:14]} - {row['Carpeta']}" if len(df_resumen["Contrato"].unique()) > 1 else str(row["Carpeta"])
         for _, row in df_resumen.iterrows()
@@ -476,55 +492,49 @@ def generar_grafico_resumen(
     ax1.grid(axis="y", linestyle="--", alpha=0.4)
     ax1.legend(fontsize=7.5, loc="upper right")
 
+    # Panel 2: Avance Físico por Revisiones por Carpeta
     if ax2 is not None:
-        df_rev_plot = df_resumen_revisiones[
-            ~df_resumen_revisiones["CATEGORÍA DE REVISIÓN"].str.startswith("TOTAL BASE", na=False)
-        ].copy()
-
-        mapa_etiquetas_rev = {
-            "Revisión Literal (A, B, C...)": "Literal\n(65%)",
-            "Revisión Numérica Abierta (0, 1, 2...)": "Num. Abierta\n(95%)",
-            "Revisión Numérica Cerrada (0, 1, 2... - CERRADO)": "Num. Cerrada\n(100%)",
-            "Sin Revisión Definida": "Sin Rev.\n(0%)",
-            "No Recibidos (Faltantes vs. Entregables)": "No Recib.\n(0%)",
-            "Excluidos del Avance (Anulados / Rechazados)": "Excluidos\n(N/A)",
-        }
-        mapa_colores_rev = {
-            "Literal\n(65%)": "#f59e0b",
-            "Num. Abierta\n(95%)": "#3b82f6",
-            "Num. Cerrada\n(100%)": "#10b981",
-            "Sin Rev.\n(0%)": "#9ca3af",
-            "No Recib.\n(0%)": "#94a3b8",
-            "Excluidos\n(N/A)": "#6b7280",
-        }
-
-        etiquetas_rev = [mapa_etiquetas_rev.get(c, str(c)) for c in df_rev_plot["CATEGORÍA DE REVISIÓN"]]
-        docs_rev = pd.to_numeric(df_rev_plot["DOCUMENTOS"], errors="coerce").fillna(0).values
-        avances_rev = df_rev_plot["AVANCE PONDERADO (%)"].values
-        colores_rev = [mapa_colores_rev.get(e, "#64748b") for e in etiquetas_rev]
-
+        df_rev_plot = df_resumen_revisiones[df_resumen_revisiones["CARPETA"] != "TOTAL GENERAL"].copy()
+        etiquetas_rev = [str(c) for c in df_rev_plot["CARPETA"]]
         x2 = np.arange(len(etiquetas_rev))
-        barras = ax2.bar(x2, docs_rev, color=colores_rev, width=0.52)
-        ax2.set_title("Avance Físico por Revisiones", fontsize=10, fontweight="bold", color="#1A365D")
-        ax2.set_xticks(x2)
-        ax2.set_xticklabels(etiquetas_rev, fontsize=7.5)
-        ax2.set_ylabel("Documentos", fontsize=8)
-        ax2.grid(axis="y", linestyle="--", alpha=0.4)
-        max_y = max(docs_rev) if len(docs_rev) > 0 else 1
-        ax2.set_ylim(0, max(1, max_y * 1.25))
+        acum2 = np.zeros(len(etiquetas_rev))
 
-        for bar, doc_cnt, av_val in zip(barras, docs_rev, avances_rev):
-            lbl = f"{int(doc_cnt)}\n(N/A)" if pd.isna(av_val) else f"{int(doc_cnt)}\n({float(av_val):.1f}%)"
+        series_rev = [
+            ("LITERAL (65%)", "Literal (65%)", "#f59e0b"),
+            ("NUM. ABIERTA (95%)", "Num. Abierta (95%)", "#3b82f6"),
+            ("NUM. CERRADA (100%)", "Num. Cerrada (100%)", "#10b981"),
+            ("NO RECIBIDOS (0%)", "No Recib. (0%)", "#94a3b8"),
+            ("EXCLUIDOS (N/A)", "Excluidos (N/A)", "#6b7280"),
+        ]
+        for col_r, lbl_r, color_r in series_rev:
+            if col_r not in df_rev_plot.columns:
+                continue
+            vals_r = pd.to_numeric(df_rev_plot[col_r], errors="coerce").fillna(0).values
+            if vals_r.sum() == 0 and col_r in ("NO RECIBIDOS (0%)", "EXCLUIDOS (N/A)"):
+                continue
+            ax2.bar(x2, vals_r, bottom=acum2, label=lbl_r, color=color_r, width=0.55)
+            acum2 += vals_r
+
+        max_y2 = max(acum2) if len(acum2) > 0 else 1
+        ax2.set_ylim(0, max(1, max_y2 * 1.22))
+        for idx_b, (tot_h, av_f) in enumerate(zip(acum2, df_rev_plot["AVANCE FÍSICO (%)"].values)):
             ax2.text(
-                bar.get_x() + bar.get_width() / 2.0,
-                bar.get_height() + max(0.2, max_y * 0.03),
-                lbl,
+                x2[idx_b],
+                tot_h + max(0.2, max_y2 * 0.03),
+                f"{float(av_f):.1f}%",
                 ha="center",
                 va="bottom",
-                fontsize=7.2,
+                fontsize=7.5,
                 fontweight="bold",
-                color="#1A202C",
+                color="#1A365D",
             )
+
+        ax2.set_title("Avance Físico por Revisiones por Carpeta", fontsize=10, fontweight="bold", color="#1A365D")
+        ax2.set_xticks(x2)
+        ax2.set_xticklabels(etiquetas_rev, rotation=18, ha="right", fontsize=8)
+        ax2.set_ylabel("Documentos", fontsize=8)
+        ax2.grid(axis="y", linestyle="--", alpha=0.4)
+        ax2.legend(fontsize=7.2, loc="upper right")
 
     plt.tight_layout()
     plt.savefig(ruta_img, format="png", dpi=180, bbox_inches="tight")
@@ -625,7 +635,7 @@ def exportar_hojas_a_excel(
     fila_cursor = fila_ini_res + len(df_resumen) + 2
 
     if df_resumen_revisiones is not None and not df_resumen_revisiones.empty:
-        ws_res.cell(row=fila_cursor, column=1, value="Resumen de Avance Físico por Revisiones").font = Font(size=11, bold=True, color="1A365D")
+        ws_res.cell(row=fila_cursor, column=1, value="Resumen de Avance Físico por Revisiones (por Carpeta)").font = Font(size=11, bold=True, color="1A365D")
         fila_cursor += 1
         for col_num, col_name in enumerate(df_resumen_revisiones.columns, 1):
             c_rev = ws_res.cell(row=fila_cursor, column=col_num, value=col_name)
@@ -636,7 +646,8 @@ def exportar_hojas_a_excel(
         for r_idx, row_data in enumerate(df_resumen_revisiones.values, fila_cursor):
             bg_row = "FFFFFF" if r_idx % 2 == 0 else "F7FAFC"
             for c_idx, value in enumerate(row_data, 1):
-                val_celda = "N/A" if pd.isna(value) else (f"{value:.1f}%" if c_idx == 4 and isinstance(value, (int, float)) else value)
+                col_n_r = str(df_resumen_revisiones.columns[c_idx - 1]).upper()
+                val_celda = f"{float(value):.1f}%" if ("AVANCE" in col_n_r and pd.notna(value)) else ("" if pd.isna(value) else value)
                 cell = ws_res.cell(row=r_idx, column=c_idx, value=val_celda)
                 cell.fill = PatternFill(start_color=bg_row, end_color=bg_row, fill_type="solid")
         fila_cursor += len(df_resumen_revisiones) + 2
@@ -822,17 +833,20 @@ def exportar_hojas_a_pdf(
     elements.append(Spacer(1, 10))
 
     if df_resumen_revisiones is not None and not df_resumen_revisiones.empty:
-        elements.append(Paragraph("<b>Resumen de Avance Físico por Revisiones</b>", styles["Heading4"]))
+        elements.append(Paragraph("<b>Resumen de Avance Físico por Revisiones (por Carpeta)</b>", styles["Heading4"]))
         elements.append(Spacer(1, 4))
         enc_rev = [Paragraph(str(c), header_style) for c in df_resumen_revisiones.columns]
         mat_rev = [enc_rev]
         for _, row in df_resumen_revisiones.iterrows():
             fila_r = []
             for idx_c, v in enumerate(row):
-                txt = "N/A" if pd.isna(v) else (f"{float(v):.1f}%" if idx_c == 3 else str(v))
+                col_n_r = str(df_resumen_revisiones.columns[idx_c]).upper()
+                txt = f"{float(v):.1f}%" if ("AVANCE" in col_n_r and pd.notna(v)) else ("" if pd.isna(v) else str(v))
                 fila_r.append(Paragraph(txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), cell_style))
             mat_rev.append(fila_r)
-        tabla_rev = Table(mat_rev, repeatRows=1, colWidths=[ancho_util * 0.44, ancho_util * 0.18, ancho_util * 0.18, ancho_util * 0.20])
+        n_cols_rev = len(df_resumen_revisiones.columns)
+        anchos_rev = [ancho_util * 0.23] + [(ancho_util * 0.77) / max(1, n_cols_rev - 1)] * (n_cols_rev - 1)
+        tabla_rev = Table(mat_rev, repeatRows=1, colWidths=anchos_rev)
         tabla_rev.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2C5282")),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
@@ -861,7 +875,7 @@ def exportar_hojas_a_pdf(
         elements.append(Spacer(1, 10))
 
     if ruta_grafico and os.path.exists(ruta_grafico):
-        elements.append(RLImage(ruta_grafico, width=640, height=195, kind="proportional"))
+        elements.append(RLImage(ruta_grafico, width=650, height=200, kind="proportional"))
 
     for info in hojas_info:
         elements.append(PageBreak())
@@ -1008,7 +1022,8 @@ def subir_pdf_a_github_release(ruta_pdf: str, fecha_archivo: str) -> str:
 def generar_tabla_html(df: pd.DataFrame) -> str:
     df_fmt = df.copy()
     for col in df_fmt.columns:
-        if "PORCENTAJE" in str(col).upper() or "PONDERADO" in str(col).upper():
+        col_u = str(col).upper()
+        if "PORCENTAJE" in col_u or "AVANCE" in col_u:
             df_fmt[col] = df_fmt[col].apply(lambda v: "N/A" if pd.isna(v) else (f"{float(v):.1f}%" if isinstance(v, (int, float)) else str(v)))
     html = df_fmt.to_html(index=False)
     html = html.replace('<table border="1" class="dataframe">', '<table cellpadding="6" cellspacing="0" style="border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 11px; text-align: center; border: 1px solid #ddd;">')
@@ -1083,7 +1098,7 @@ def enviar_correo(
     bloque_revisiones_html = ""
     if df_resumen_revisiones is not None and not df_resumen_revisiones.empty:
         bloque_revisiones_html = f"""
-        <h4 style="color: #1A365D; margin-top: 16px; margin-bottom: 6px;">Resumen de Avance Físico por Revisiones</h4>
+        <h4 style="color: #1A365D; margin-top: 16px; margin-bottom: 6px;">Resumen de Avance Físico por Revisiones (por Carpeta)</h4>
         {generar_tabla_html(df_resumen_revisiones)}
         """
 
