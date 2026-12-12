@@ -810,7 +810,6 @@ def construir_tabla_resumen_por_estado(
     no_recibidos_extra: int = 0,
     apartados_por_carpeta: dict | None = None,
 ) -> pd.DataFrame:
-    """Subdivide la Tabla Resumen por Estado del Documento por APARTADO, con SUBTOTAL y TOTAL GENERAL."""
     n_norec = max(0, int(no_recibidos_extra or 0))
     ap_map = apartados_por_carpeta or {}
 
@@ -893,10 +892,6 @@ def construir_tabla_resumen_pendiente_por_carpeta(
     entregables_por_carpeta: dict | None = None,
     apartados_por_carpeta: dict | None = None,
 ) -> pd.DataFrame:
-    """
-    Construye un cuadro resumen de PENDIENTE POR subdividido por APARTADO y CARPETA,
-    con cada responsable como columna, más SUBTOTAL por apartado y TOTAL GENERAL.
-    """
     ent_map = entregables_por_carpeta or {}
     ap_map = apartados_por_carpeta or {}
     n_norec = max(0, int(no_recibidos_extra or 0))
@@ -942,7 +937,6 @@ def construir_tabla_resumen_pendiente_por_carpeta(
         else:
             df_src["_RESP_NORM"] = "Sin Asignar"
 
-    # Pares (APARTADO, CARPETA) ordenados
     pares_ordenados = []
     if not df_src.empty:
         for _, r_d in df_src[["APARTADO", "CARPETA"]].drop_duplicates().iterrows():
@@ -960,7 +954,6 @@ def construir_tabla_resumen_pendiente_por_carpeta(
     if not pares_ordenados:
         pares_ordenados = [("CIERRE DOCUMENTAL" if n_norec > 0 else "OPERATIVA", "General")]
 
-    # Orden de columnas de responsables (abiertos primero, luego CERRADO, ANULADO, NO RECIBIDOS)
     roles_todos = []
     if not df_src.empty:
         for r_val in df_src["_RESP_NORM"].unique():
@@ -1022,13 +1015,12 @@ def construir_tabla_resumen_pendiente_por_carpeta(
             filas_ap.append(fila)
 
         filas_salida.extend(filas_ap)
-        fila_sub = {
+        filas_salida.append({
             "APARTADO": ap_k,
             "CARPETA": f"SUBTOTAL — {ap_k}",
             **sub_roles,
             "TOTAL": sub_sum,
-        }
-        filas_salida.append(fila_sub)
+        })
 
         for col_r in cols_roles:
             tot_global_roles[col_r] += sub_roles[col_r]
@@ -1489,7 +1481,7 @@ def exportar_reporte_ejecutivo_pdf(
     metadata: dict,
     ruta_logo: str,
 ) -> bytes:
-    """Genera el Reporte Ejecutivo Gerencial en PDF con carátula global y secciones jerárquicas."""
+    """Genera el Reporte Ejecutivo Gerencial en PDF con carátula global, avance por revisiones, pendiente por carpeta y estado."""
     def _pie_pagina(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 8.5)
@@ -1539,15 +1531,15 @@ def exportar_reporte_ejecutivo_pdf(
     )
     st_hdr = ParagraphStyle(
         "HdrEj", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=6.8, leading=8.5, textColor=colors.whitesmoke,
+        fontSize=6.6, leading=8.3, textColor=colors.whitesmoke,
     )
     st_cell = ParagraphStyle(
         "CellEj", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=6.8, leading=8.5, textColor=colors.HexColor("#1A202C"),
+        fontSize=6.6, leading=8.3, textColor=colors.HexColor("#1A202C"),
     )
     st_cell_sm = ParagraphStyle(
         "CellEjSm", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=6.4, leading=8.0, textColor=colors.HexColor("#1A202C"),
+        fontSize=6.2, leading=7.8, textColor=colors.HexColor("#1A202C"),
     )
     st_kpi_lbl = ParagraphStyle(
         "KpiLbl", parent=styles["Normal"], fontName="Helvetica-Bold",
@@ -1557,11 +1549,11 @@ def exportar_reporte_ejecutivo_pdf(
     def _st_seccion(paleta: dict):
         return ParagraphStyle(
             f"Sec_{paleta['primario']}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=9, leading=11.5, textColor=colors.HexColor(paleta["primario"]),
-            spaceBefore=5, spaceAfter=3,
+            fontSize=8.8, leading=11, textColor=colors.HexColor(paleta["primario"]),
+            spaceBefore=4, spaceAfter=2.5,
         )
 
-    def _st_cell_bold(paleta: dict, size: float = 6.8):
+    def _st_cell_bold(paleta: dict, size: float = 6.6):
         return ParagraphStyle(
             f"CBold_{paleta['primario']}_{size}", parent=styles["Normal"], fontName="Helvetica-Bold",
             fontSize=size, leading=size + 2, textColor=colors.HexColor(paleta["primario"]),
@@ -1844,7 +1836,7 @@ def exportar_reporte_ejecutivo_pdf(
         t.setStyle(TableStyle(estilos))
         return t
 
-    def _bloque_revisiones_y_estado(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, paleta: dict):
+    def _bloque_revisiones_estado_y_pendiente(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, paleta: dict):
         ancho_lado = (ancho_util - 16) / 2
         st_sec = _st_seccion(paleta)
         st_cb = _st_cell_bold(paleta)
@@ -1859,6 +1851,7 @@ def exportar_reporte_ejecutivo_pdf(
                 if int(g_c["NO RECIBIDOS"].sum()) > 0:
                     ent_map_sub[c_n] = int(g_c["TOTAL"].sum() - g_c["ANULADOS"].sum())
 
+        # 1. Avance físico por revisiones (por Apartado y Carpeta)
         df_rev = construir_resumen_avance_revisiones(
             df_docs_sub,
             no_recibidos_extra=nrec_sub,
@@ -1891,10 +1884,11 @@ def exportar_reporte_ejecutivo_pdf(
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
             ]))
 
+        # 2. Resumen por Estado
         df_est = construir_tabla_resumen_por_estado(
             df_docs_sub,
             incluir_total=True,
@@ -1919,18 +1913,18 @@ def exportar_reporte_ejecutivo_pdf(
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
             ]))
 
-        cont = Table(
+        cont_sup = Table(
             [
                 [Paragraph("AVANCE FÍSICO POR REVISIONES (CARPETA)", st_sec), Paragraph("RESUMEN POR ESTADO DOCUMENTARIO", st_sec)],
                 [t_rev, t_est],
             ],
             colWidths=[ancho_lado + 8, ancho_lado + 8],
         )
-        cont.setStyle(TableStyle([
+        cont_sup.setStyle(TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING", (0, 0), (0, -1), 0),
             ("RIGHTPADDING", (0, 0), (0, -1), 8),
@@ -1939,7 +1933,53 @@ def exportar_reporte_ejecutivo_pdf(
             ("TOPPADDING", (0, 0), (-1, -1), 0),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]))
-        return cont
+
+        # 3. Tabla Resumen por Pendiente Por (por Apartado y Carpeta) a ancho completo
+        df_pen = construir_tabla_resumen_pendiente_por_carpeta(
+            df_docs_sub,
+            no_recibidos_extra=nrec_sub,
+            entregables_por_carpeta=ent_map_sub,
+            apartados_por_carpeta=ap_map_sub,
+        )
+        if df_pen is None or df_pen.empty:
+            return [cont_sup]
+
+        cols_pen = list(df_pen.columns)
+        mat_p = [[Paragraph(str(h), st_hdr) for h in cols_pen]]
+        estilos_p = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["primario"])),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
+        ]
+        for r_idx_p, (_, r_p) in enumerate(df_pen.iterrows(), start=1):
+            carp_p_lbl = str(r_p.get("CARPETA", ""))
+            es_tot_p = carp_p_lbl == "TOTAL GENERAL" or carp_p_lbl.startswith("SUBTOTAL")
+            st_usar_p = st_cb if es_tot_p else st_cell_sm
+            if carp_p_lbl == "TOTAL GENERAL":
+                estilos_p.append(("BACKGROUND", (0, r_idx_p), (-1, r_idx_p), colors.HexColor(paleta["suave"])))
+            elif carp_p_lbl.startswith("SUBTOTAL"):
+                estilos_p.append(("BACKGROUND", (0, r_idx_p), (-1, r_idx_p), colors.HexColor(paleta["alterno"])))
+
+            fila_p = []
+            for idx_cp, col_p in enumerate(cols_pen):
+                val_p = r_p[col_p]
+                txt_p = _esc(val_p) if idx_cp < 2 else f"{int(val_p):,}"
+                fila_p.append(Paragraph(txt_p, st_usar_p))
+            mat_p.append(fila_p)
+
+        n_c_pen = len(cols_pen)
+        anchos_p = [ancho_util * 0.15, ancho_util * 0.21] + [(ancho_util * 0.64) / max(1, n_c_pen - 2)] * max(0, n_c_pen - 2)
+        t_pen = Table(mat_p, repeatRows=1, colWidths=anchos_p)
+        t_pen.setStyle(TableStyle(estilos_p))
+
+        return [
+            cont_sup,
+            Spacer(1, 5),
+            Paragraph("RESUMEN POR PENDIENTE POR (POR APARTADO Y CARPETA)", st_sec),
+            t_pen,
+        ]
 
     def _filtrar_res(df_src: pd.DataFrame, alc=None, proy=None, tipo=None, cont=None) -> pd.DataFrame:
         if df_src is None or df_src.empty:
@@ -2021,13 +2061,13 @@ def exportar_reporte_ejecutivo_pdf(
                 f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
                 paleta,
             ))
-            elements.append(Spacer(1, 6))
+            elements.append(Spacer(1, 5))
             elements.append(_bloque_kpis(df_a, df_docs_a, paleta))
-            elements.append(Spacer(1, 6))
+            elements.append(Spacer(1, 5))
             elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
             elements.append(_tabla_agrupada(df_a, df_docs_a, "CARPETA", paleta))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_revisiones_y_estado(df_a, df_docs_a, paleta))
+            elements.append(Spacer(1, 6))
+            elements.extend(_bloque_revisiones_estado_y_pendiente(df_a, df_docs_a, paleta))
             continue
 
         if n_sub_a > 1:
@@ -2038,13 +2078,13 @@ def exportar_reporte_ejecutivo_pdf(
                 f"Contiene: {n_sub_a} Subproyecto(s)  |  {n_tip_a} Tipo(s) de Obra  |  {n_con_a} Contrato(s)  |  Corte: {corte_gen}",
                 paleta,
             ))
-            elements.append(Spacer(1, 6))
+            elements.append(Spacer(1, 5))
             elements.append(_bloque_kpis(df_a, df_docs_a, paleta))
-            elements.append(Spacer(1, 6))
+            elements.append(Spacer(1, 5))
             elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_sec_alc))
             elements.append(_tabla_agrupada(df_a, df_docs_a, "SUBPROYECTO", paleta, col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS OBRA"))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_revisiones_y_estado(df_a, df_docs_a, paleta))
+            elements.append(Spacer(1, 6))
+            elements.extend(_bloque_revisiones_estado_y_pendiente(df_a, df_docs_a, paleta))
 
         for proy in sorted(df_a["SUBPROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
             df_p = _filtrar_res(df_a, proy=proy)
@@ -2064,13 +2104,13 @@ def exportar_reporte_ejecutivo_pdf(
                     f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
                     paleta,
                 ))
-                elements.append(Spacer(1, 6))
+                elements.append(Spacer(1, 5))
                 elements.append(_bloque_kpis(df_p, df_docs_p, paleta))
-                elements.append(Spacer(1, 6))
+                elements.append(Spacer(1, 5))
                 elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
                 elements.append(_tabla_agrupada(df_p, df_docs_p, "CARPETA", paleta))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_revisiones_y_estado(df_p, df_docs_p, paleta))
+                elements.append(Spacer(1, 6))
+                elements.extend(_bloque_revisiones_estado_y_pendiente(df_p, df_docs_p, paleta))
                 continue
 
             if n_tip_p > 1:
@@ -2081,13 +2121,13 @@ def exportar_reporte_ejecutivo_pdf(
                     f"Contiene: {n_tip_p} Tipo(s) de Obra  |  {n_con_p} Contrato(s)  |  Corte: {corte_gen}",
                     paleta,
                 ))
-                elements.append(Spacer(1, 6))
+                elements.append(Spacer(1, 5))
                 elements.append(_bloque_kpis(df_p, df_docs_p, paleta))
-                elements.append(Spacer(1, 6))
+                elements.append(Spacer(1, 5))
                 elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_sec_alc))
                 elements.append(_tabla_agrupada(df_p, df_docs_p, "TIPO DE OBRA", paleta, col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_revisiones_y_estado(df_p, df_docs_p, paleta))
+                elements.append(Spacer(1, 6))
+                elements.extend(_bloque_revisiones_estado_y_pendiente(df_p, df_docs_p, paleta))
 
             for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                 df_to = _filtrar_res(df_p, tipo=tipo)
@@ -2106,13 +2146,13 @@ def exportar_reporte_ejecutivo_pdf(
                         f"Contrato único  |  Contiene: {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
                         paleta,
                     ))
-                    elements.append(Spacer(1, 6))
+                    elements.append(Spacer(1, 5))
                     elements.append(_bloque_kpis(df_to, df_docs_to, paleta))
-                    elements.append(Spacer(1, 6))
+                    elements.append(Spacer(1, 5))
                     elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
                     elements.append(_tabla_agrupada(df_to, df_docs_to, "CARPETA", paleta))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_revisiones_y_estado(df_to, df_docs_to, paleta))
+                    elements.append(Spacer(1, 6))
+                    elements.extend(_bloque_revisiones_estado_y_pendiente(df_to, df_docs_to, paleta))
                 else:
                     elements.append(PageBreak())
                     elements.append(_bloque_encabezado(
@@ -2121,13 +2161,13 @@ def exportar_reporte_ejecutivo_pdf(
                         f"Contiene: {n_con_t} Contrato(s)  |  Corte: {corte_gen}",
                         paleta,
                     ))
-                    elements.append(Spacer(1, 6))
+                    elements.append(Spacer(1, 5))
                     elements.append(_bloque_kpis(df_to, df_docs_to, paleta))
-                    elements.append(Spacer(1, 6))
+                    elements.append(Spacer(1, 5))
                     elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_sec_alc))
                     elements.append(_tabla_agrupada(df_to, df_docs_to, "CONTRATO", paleta, col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_revisiones_y_estado(df_to, df_docs_to, paleta))
+                    elements.append(Spacer(1, 6))
+                    elements.extend(_bloque_revisiones_estado_y_pendiente(df_to, df_docs_to, paleta))
 
                     for cont in contratos_tipo:
                         df_ct = _filtrar_res(df_to, cont=cont)
@@ -2141,173 +2181,17 @@ def exportar_reporte_ejecutivo_pdf(
                             f"Contiene: {n_carp_c} Carpeta(s)  |  Corte: {corte_gen}",
                             paleta,
                         ))
-                        elements.append(Spacer(1, 6))
+                        elements.append(Spacer(1, 5))
                         elements.append(_bloque_kpis(df_ct, df_docs_ct, paleta))
-                        elements.append(Spacer(1, 6))
+                        elements.append(Spacer(1, 5))
                         elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
                         elements.append(_tabla_agrupada(df_ct, df_docs_ct, "CARPETA", paleta))
-                        elements.append(Spacer(1, 8))
-                        elements.append(_bloque_revisiones_y_estado(df_ct, df_docs_ct, paleta))
+                        elements.append(Spacer(1, 6))
+                        elements.extend(_bloque_revisiones_estado_y_pendiente(df_ct, df_docs_ct, paleta))
 
     doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
     buf.seek(0)
     return buf.getvalue()
-
-
-def construir_tabla_resumen_pendiente_por_carpeta(
-    df_full: pd.DataFrame,
-    col_pendiente: str = "PENDIENTE POR",
-    no_recibidos_extra: int = 0,
-    entregables_por_carpeta: dict | None = None,
-    apartados_por_carpeta: dict | None = None,
-) -> pd.DataFrame:
-    """
-    Construye un cuadro resumen de PENDIENTE POR subdividido por APARTADO y CARPETA,
-    con cada responsable como columna, más SUBTOTAL por apartado y TOTAL GENERAL.
-    """
-    ent_map = entregables_por_carpeta or {}
-    ap_map = apartados_por_carpeta or {}
-    n_norec = max(0, int(no_recibidos_extra or 0))
-
-    if (df_full is None or df_full.empty) and not ent_map and n_norec == 0:
-        return pd.DataFrame(columns=["APARTADO", "CARPETA", "TOTAL"])
-
-    df_src = pd.DataFrame()
-    col_pen_real = None
-    if df_full is not None and not df_full.empty:
-        df_src = df_full.copy()
-        col_pen_real = resolver_col_pendiente(df_src, col_pendiente)
-        if "CARPETA" not in df_src.columns:
-            df_src["CARPETA"] = "General"
-        df_src["CARPETA"] = (
-            df_src["CARPETA"]
-            .fillna("General")
-            .astype(str)
-            .str.strip()
-            .replace({"": "General", "nan": "General", "None": "General"})
-        )
-        if "APARTADO" not in df_src.columns:
-            df_src["APARTADO"] = df_src["CARPETA"].map(lambda c: ap_map.get(c, "OPERATIVA"))
-        df_src["APARTADO"] = (
-            df_src["APARTADO"]
-            .fillna("OPERATIVA")
-            .astype(str)
-            .str.strip()
-            .replace({"": "OPERATIVA", "nan": "OPERATIVA", "None": "OPERATIVA"})
-        )
-
-        if col_pen_real:
-            s_pen = (
-                df_src[col_pen_real]
-                .fillna("")
-                .astype(str)
-                .str.strip()
-                .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
-            )
-            mask_anu = obtener_mascara_anulados_o_rechazados(df_src, col_pendiente)
-            s_pen = s_pen.mask(mask_anu, "ANULADO")
-            df_src["_RESP_NORM"] = s_pen
-        else:
-            df_src["_RESP_NORM"] = "Sin Asignar"
-
-    pares_ordenados = []
-    if not df_src.empty:
-        for _, r_d in df_src[["APARTADO", "CARPETA"]].drop_duplicates().iterrows():
-            par = (str(r_d["APARTADO"]).strip() or "OPERATIVA", str(r_d["CARPETA"]).strip() or "General")
-            if par not in pares_ordenados:
-                pares_ordenados.append(par)
-
-    for c_key, c_ent in ent_map.items():
-        if int(c_ent or 0) > 0:
-            ap_k = str(ap_map.get(c_key, "CIERRE DOCUMENTAL")).strip() or "CIERRE DOCUMENTAL"
-            par = (ap_k, str(c_key).strip())
-            if par not in pares_ordenados:
-                pares_ordenados.append(par)
-
-    if not pares_ordenados:
-        pares_ordenados = [("CIERRE DOCUMENTAL" if n_norec > 0 else "OPERATIVA", "General")]
-
-    roles_todos = []
-    if not df_src.empty:
-        for r_val in df_src["_RESP_NORM"].unique():
-            if r_val not in roles_todos:
-                roles_todos.append(r_val)
-
-    roles_especiales_fin = ["CERRADO", "ANULADO", "NO RECIBIDOS"]
-    roles_abiertos = sorted([r for r in roles_todos if r.upper() not in roles_especiales_fin], key=lambda x: x.upper())
-    roles_cierre = [r for r in roles_especiales_fin if any(x.upper() == r for x in roles_todos)]
-    if (n_norec > 0 or any(int(v or 0) > 0 for v in ent_map.values())) and "NO RECIBIDOS" not in roles_cierre:
-        roles_cierre.append("NO RECIBIDOS")
-
-    cols_roles = roles_abiertos + roles_cierre
-
-    apartados_unicos = []
-    for ap_k, _ in pares_ordenados:
-        if ap_k not in apartados_unicos:
-            apartados_unicos.append(ap_k)
-
-    filas_salida = []
-    tot_global_roles = {col: 0 for col in cols_roles}
-    tot_global_sum = 0
-
-    for ap_k in apartados_unicos:
-        carpetas_ap = [c_k for a_k, c_k in pares_ordenados if a_k == ap_k]
-        sub_roles = {col: 0 for col in cols_roles}
-        sub_sum = 0
-        filas_ap = []
-
-        for idx_c, carp in enumerate(carpetas_ap):
-            sub_c = df_src[(df_src["APARTADO"] == ap_k) & (df_src["CARPETA"] == carp)] if not df_src.empty else pd.DataFrame()
-            conteos = sub_c["_RESP_NORM"].value_counts().to_dict() if not sub_c.empty else {}
-
-            cant_esp = int(ent_map.get(carp, 0) or 0)
-            if cant_esp > 0:
-                mask_a_c = obtener_mascara_anulados_o_rechazados(sub_c, col_pendiente) if not sub_c.empty else pd.Series(dtype=bool)
-                validos_rec = len(sub_c) - int(mask_a_c.sum())
-                c_nrec = max(0, cant_esp - validos_rec)
-            elif len(pares_ordenados) == 1 and n_norec > 0:
-                c_nrec = n_norec
-            else:
-                c_nrec = 0
-
-            if c_nrec > 0:
-                conteos["NO RECIBIDOS"] = int(conteos.get("NO RECIBIDOS", 0)) + c_nrec
-
-            fila = {
-                "APARTADO": ap_k if idx_c == 0 else "",
-                "CARPETA": carp,
-            }
-            tot_fila = 0
-            for col_r in cols_roles:
-                val_r = int(conteos.get(col_r, 0))
-                fila[col_r] = val_r
-                sub_roles[col_r] += val_r
-                tot_fila += val_r
-            fila["TOTAL"] = tot_fila
-            sub_sum += tot_fila
-            filas_ap.append(fila)
-
-        filas_salida.extend(filas_ap)
-        filas_salida.append({
-            "APARTADO": ap_k,
-            "CARPETA": f"SUBTOTAL — {ap_k}",
-            **sub_roles,
-            "TOTAL": sub_sum,
-        })
-
-        for col_r in cols_roles:
-            tot_global_roles[col_r] += sub_roles[col_r]
-        tot_global_sum += sub_sum
-
-    if len(apartados_unicos) > 1 or len(filas_salida) > 2:
-        filas_salida.append({
-            "APARTADO": "",
-            "CARPETA": "TOTAL GENERAL",
-            **tot_global_roles,
-            "TOTAL": tot_global_sum,
-        })
-
-    return pd.DataFrame(filas_salida)
 
 
 def _render_modo_administrador():
