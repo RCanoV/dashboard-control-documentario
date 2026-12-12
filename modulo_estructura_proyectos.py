@@ -19,8 +19,7 @@ def _sincronizar_estructura_en_memoria(nueva_estructura: dict):
     st.session_state["forzar_reescaneo_estructura"] = True
     st.session_state.pop("reporte_global_corte", None)
     st.session_state.pop("reporte_global_df", None)
-    st.session_state.pop("reporte_global_estados_df", None)
-    st.session_state.pop("reporte_global_pendientes_df", None)
+    st.session_state.pop("reporte_global_rev_df", None)
     st.session_state.pop("consolidado_resultado", None)
 
 
