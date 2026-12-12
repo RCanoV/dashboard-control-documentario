@@ -371,22 +371,18 @@ def calcular_avance_revision_fila(rev_val, estado_val, pendiente_val) -> float:
     if any(k in est_u for k in ("ANULAD", "RECHAZAD")) or any(k in pen_u for k in ("ANULAD", "RECHAZAD")):
         return np.nan
 
-    # Limpia prefijos como "REV A" o "REV. 0"
     rev_limpia = re.sub(r"^REV[\.\s\-_:]*", "", rev_u).strip()
     if not rev_limpia or rev_limpia in ("NAN", "NONE", "NULL", "-"):
         return 0.0
 
     es_cerrado = (est_u == "CERRADO") or (pen_u == "CERRADO")
 
-    # Revisión numérica (enteros como 0, 1, 2, 00, 01)
     if re.fullmatch(r"\d+", rev_limpia):
         return 100.0 if es_cerrado else 95.0
 
-    # Revisión literal (letras como A, B, C, PA, IFR, etc.)
     if re.fullmatch(r"[A-Z]+", rev_limpia):
         return 65.0
 
-    # Alfanumérico mixto (fallback si empieza con número vs letra)
     if rev_limpia[0].isdigit():
         return 100.0 if es_cerrado else 95.0
     return 65.0
