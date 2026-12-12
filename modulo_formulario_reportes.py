@@ -147,7 +147,6 @@ def disparar_envio_github_actions(reporte_objetivo="", rama="main"):
 
 
 def _extraer_catalogo_completo(estructura_maestra):
-    """Extrae contratos, carpetas operativas y de cierre documental, ruta local y campos personalizados."""
     registros = []
     for alcance, subs in estructura_maestra.items():
         if not isinstance(subs, dict):
@@ -173,6 +172,11 @@ def _extraer_catalogo_completo(estructura_maestra):
                                 continue
                             nom_c = carp.get("nombre", "")
                             etiqueta_c = f"{nom_c} [CIERRE]" if grupo == "CIERRE DOCUMENTAL" else nom_c
+                            try:
+                                cant_ent = int(float(str(carp.get("cantidad_entregables", 0) or 0)))
+                                cant_ent = cant_ent if cant_ent > 0 else 0
+                            except Exception:
+                                cant_ent = 0
                             registros.append({
                                 "ALCANCE": alcance,
                                 "SUBPROYECTO": sub,
@@ -183,6 +187,7 @@ def _extraer_catalogo_completo(estructura_maestra):
                                 "GRUPO_CARPETA": grupo,
                                 "URL": carp.get("url", ""),
                                 "LONGITUD_MAX": carp.get("longitud_maxima", 10),
+                                "CANTIDAD_ENTREGABLES": cant_ent,
                                 "CAMPOS_PERS": campos_pers,
                                 "CONFIG_SUB": cfg_sub,
                                 "URLS_EXCLUIDAS": info.get("urls_excluidas", []),
@@ -607,6 +612,7 @@ def mostrar_formulario_reportes(estructura_maestra):
                         "grupo_carpeta": r["GRUPO_CARPETA"],
                         "url": r["URL"],
                         "longitud_maxima": int(r["LONGITUD_MAX"]),
+                        "cantidad_entregables": int(r["CANTIDAD_ENTREGABLES"]),
                         "config_sub": r["CONFIG_SUB"],
                         "urls_excluidas": r["URLS_EXCLUIDAS"],
                         "ruta_guardado_local": r["RUTA_LOCAL"]
