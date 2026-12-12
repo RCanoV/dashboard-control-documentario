@@ -757,12 +757,15 @@
                     "nombre_supervisor": "Sergio Saenz",
                     "coordinador_shp": "Melchor Almeyda / Jose Herrera",
                     "administrador_contratos": "Sergio Casado",
+                    "ruta_guardado_local": "",
                     "urls_excluidas": [],
-                    "carpetas_config": [
+                    "carpetas_config": [],
+                    "carpetas_cierre": [
                         {
-                            "nombre": "Planos As Built",
+                            "nombre": "Planos AS BUILT",
                             "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.JYeXkA13Quiif-P-f5Ea5g&viewModel=detail&moduleId=folders",
-                            "longitud_maxima": 30
+                            "longitud_maxima": 30,
+                            "cantidad_entregables": 1786
                         }
                     ]
                 }
