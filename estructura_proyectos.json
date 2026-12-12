@@ -430,6 +430,7 @@
                     "nombre_supervisor": "Luis Rojas",
                     "coordinador_shp": "Norman Chura",
                     "administrador_contratos": "Victor Calvo",
+                    "ruta_guardado_local": "",
                     "urls_excluidas": [
                         "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.IxQiNfJ5TQia_4CkkcWlow&viewModel=detail&moduleId=folders",
                         "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.z8sjrzhJSY633BycxBdtOw&viewModel=detail&moduleId=folders"
@@ -459,11 +460,33 @@
                             "nombre": "RNCs",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.IvwY65OaQMuJloGhZnSRdg&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 7
-                        },
+                        }
+                    ],
+                    "carpetas_cierre": [
                         {
-                            "nombre": "AS BUILT",
+                            "nombre": "Planos AS BUILT",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.WxYPFm9uQ-2zV3vSNEh8yg&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 30
+                        },
+                        {
+                            "nombre": "LIQUIDACION",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.xYGTVEtvT0alEf6y2ZKjhw&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 1
+                        },
+                        {
+                            "nombre": "Dossier Calidad",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.JlKW4jp7QaaO1uavfCp85g&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 1
+                        },
+                        {
+                            "nombre": "Dossier Seguridad",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.NY-iUAm_Szy_CDcoqNRbhA&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 1
+                        },
+                        {
+                            "nombre": "Dossier Medio Ambiente",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.yU8eqG2JQVeoqjEZd6cqfw&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 1
                         }
                     ]
                 }
