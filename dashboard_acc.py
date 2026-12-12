@@ -159,6 +159,11 @@ def listar_carpetas_de_estructura(estructura: dict) -> list[dict]:
                             carp_nom = str(c.get("carpeta") or c.get("nombre") or "Carpeta").strip()
                             url_c = str(c.get("url", "")).strip()
                             len_max = int(c.get("longitud_maxima", 10) or 10)
+                            try:
+                                cant_ent = int(float(str(c.get("cantidad_entregables", 0) or 0)))
+                                cant_ent = cant_ent if cant_ent > 0 else 0
+                            except Exception:
+                                cant_ent = 0
                             items.append({
                                 "etiqueta": f"{sub_nom} | {cont_nom} | {carp_nom}",
                                 "alcance": alcance,
@@ -169,6 +174,7 @@ def listar_carpetas_de_estructura(estructura: dict) -> list[dict]:
                                 "grupo_carpeta": grupo,
                                 "url": url_c,
                                 "longitud_maxima": len_max,
+                                "cantidad_entregables": cant_ent,
                                 "urls_excluidas": info_cont.get("urls_excluidas", []),
                                 "config_sub": {
                                     "campos_personalizados": info_cont.get("campos_personalizados") or cfg_sub.get("campos_personalizados", {}),
@@ -502,6 +508,7 @@ def extraer_datos_contrato_completo(
     resultados_todo = {}
     diagnosticos = {}
     grupos_carpetas = {}
+    entregables_carpetas = {}
 
     for cfg_c in carpetas_cfg:
         if not isinstance(cfg_c, dict):
@@ -529,6 +536,11 @@ def extraer_datos_contrato_completo(
         resultados_todo[pest] = df_t
         diagnosticos[pest] = diag
         grupos_carpetas[pest] = cfg_c_enriquecida.get("grupo_carpeta", "OPERATIVA")
+        try:
+            cant_e = int(float(str(cfg_c_enriquecida.get("cantidad_entregables", 0) or 0)))
+            entregables_carpetas[pest] = cant_e if cant_e > 0 else 0
+        except Exception:
+            entregables_carpetas[pest] = 0
 
     return {
         "datos": resultados_vista,
@@ -536,6 +548,7 @@ def extraer_datos_contrato_completo(
         "col_pendiente": col_pendiente,
         "diagnosticos": diagnosticos,
         "grupos_carpetas": grupos_carpetas,
+        "entregables_carpetas": entregables_carpetas,
     }
 
 
@@ -587,52 +600,78 @@ def ejecutar_actualizacion_contrato_actual(info_contrato_ctx: dict, periodo_cort
     st.rerun()
 
 
-def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict:
-    """Separa estrictamente CERRADOS de ANULADOS y calcula Avance Documentario (%) y Avance Físico (%)."""
-    total = len(df_full) if df_full is not None else 0
-    if total == 0:
+def construir_resumen_carpeta(
+    df_full: pd.DataFrame,
+    col_pendiente: str,
+    cantidad_entregables: int = 0,
+) -> dict:
+    """
+    Separa CERRADOS, ANULADOS, PENDIENTES y NO RECIBIDOS (cuando cantidad_entregables > 0).
+    Calcula Avance Doc. (%) y Avance Físico (%) ponderando No Recibidos con 0%.
+    """
+    cant_esp = max(0, int(cantidad_entregables or 0))
+    encontrados = len(df_full) if df_full is not None else 0
+
+    if encontrados == 0 and cant_esp == 0:
         return {
             "CERRADOS": 0,
             "ANULADOS": 0,
             "PENDIENTES": 0,
+            "NO RECIBIDOS": 0,
             "TOTAL": 0,
             "AVANCE DOC. (%)": 0.0,
             "AVANCE FÍSICO (%)": 0.0,
             "MAYOR RETRASO": "Sin datos",
         }
 
-    df_calc = enriquecer_df_avance_y_dias(df_full, col_pendiente)
-    mask_anulados = obtener_mascara_anulados_o_rechazados(df_calc, col_pendiente)
-    anulados = int(mask_anulados.sum())
+    if encontrados > 0:
+        df_calc = enriquecer_df_avance_y_dias(df_full, col_pendiente)
+        mask_anulados = obtener_mascara_anulados_o_rechazados(df_calc, col_pendiente)
+        anulados = int(mask_anulados.sum())
 
-    mask_cerrados_puros = obtener_mascara_cerrados(df_calc, col_pendiente) & (~mask_anulados)
-    cerrados = int(mask_cerrados_puros.sum())
-    pendientes = max(0, total - cerrados - anulados)
+        mask_cerrados_puros = obtener_mascara_cerrados(df_calc, col_pendiente) & (~mask_anulados)
+        cerrados = int(mask_cerrados_puros.sum())
+        pendientes = max(0, encontrados - cerrados - anulados)
+        av_validos = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce").dropna()
+    else:
+        df_calc = pd.DataFrame()
+        mask_anulados = pd.Series(dtype=bool)
+        mask_cerrados_puros = pd.Series(dtype=bool)
+        anulados = 0
+        cerrados = 0
+        pendientes = 0
+        av_validos = pd.Series(dtype=float)
+
+    validos_recibidos = cerrados + pendientes
+    no_recibidos = max(0, cant_esp - validos_recibidos) if cant_esp > 0 else 0
+    total = cerrados + anulados + pendientes + no_recibidos
 
     base_valida_doc = total - anulados
     avance_doc = round((cerrados / base_valida_doc * 100), 1) if base_valida_doc > 0 else 0.0
 
-    av_validos = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce").dropna()
-    avance_fisico = round(float(av_validos.mean()), 1) if len(av_validos) > 0 else 0.0
+    denom_fisico = len(av_validos) + no_recibidos
+    avance_fisico = round(float(av_validos.sum()) / denom_fisico, 1) if denom_fisico > 0 else 0.0
 
-    col_pen_real = resolver_col_pendiente(df_calc, col_pendiente)
+    col_pen_real = resolver_col_pendiente(df_calc, col_pendiente) if not df_calc.empty else None
     mayor_retraso = "Sin pendientes"
-    df_abiertos = df_calc[~(mask_cerrados_puros | mask_anulados)].copy()
-    if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
-        df_abiertos["DIAS_NUM"] = pd.to_numeric(df_abiertos["DIAS"], errors="coerce").fillna(0)
-        if df_abiertos["DIAS_NUM"].max() > 0:
-            idx_max = df_abiertos["DIAS_NUM"].idxmax()
-            cod = str(df_abiertos.loc[idx_max, "CODIGO"]) if "CODIGO" in df_abiertos.columns else "Doc"
-            d_max = int(df_abiertos.loc[idx_max, "DIAS_NUM"])
-            resp = str(df_abiertos.loc[idx_max, col_pen_real]).strip() if col_pen_real else "Sin Asignar"
-            mayor_retraso = f"{cod} ({d_max} d) [{resp}]"
-        else:
-            mayor_retraso = "Sin retrasos"
+    if not df_calc.empty:
+        df_abiertos = df_calc[~(mask_cerrados_puros | mask_anulados)].copy()
+        if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
+            df_abiertos["DIAS_NUM"] = pd.to_numeric(df_abiertos["DIAS"], errors="coerce").fillna(0)
+            if df_abiertos["DIAS_NUM"].max() > 0:
+                idx_max = df_abiertos["DIAS_NUM"].idxmax()
+                cod = str(df_abiertos.loc[idx_max, "CODIGO"]) if "CODIGO" in df_abiertos.columns else "Doc"
+                d_max = int(df_abiertos.loc[idx_max, "DIAS_NUM"])
+                resp = str(df_abiertos.loc[idx_max, col_pen_real]).strip() if col_pen_real else "Sin Asignar"
+                mayor_retraso = f"{cod} ({d_max} d) [{resp}]"
+            else:
+                mayor_retraso = "Sin retrasos"
 
     return {
         "CERRADOS": cerrados,
         "ANULADOS": anulados,
         "PENDIENTES": pendientes,
+        "NO RECIBIDOS": no_recibidos,
         "TOTAL": total,
         "AVANCE DOC. (%)": avance_doc,
         "AVANCE FÍSICO (%)": avance_fisico,
@@ -640,13 +679,27 @@ def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict
     }
 
 
-def construir_tabla_resumen_por_estado(df_full: pd.DataFrame, incluir_total: bool = True) -> pd.DataFrame:
-    if df_full is None or df_full.empty or "ESTADO" not in df_full.columns:
+def construir_tabla_resumen_por_estado(
+    df_full: pd.DataFrame,
+    incluir_total: bool = True,
+    no_recibidos_extra: int = 0,
+) -> pd.DataFrame:
+    n_norec = max(0, int(no_recibidos_extra or 0))
+    if (df_full is None or df_full.empty or "ESTADO" not in df_full.columns) and n_norec == 0:
         return pd.DataFrame(columns=["ESTADO", "CANTIDAD", "PORCENTAJE (%)"])
-    s = df_full["ESTADO"].fillna("").astype(str).str.strip()
-    s = s.replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
-    vc = s.value_counts()
-    total = int(len(df_full))
+
+    if df_full is not None and not df_full.empty and "ESTADO" in df_full.columns:
+        s = df_full["ESTADO"].fillna("").astype(str).str.strip()
+        s = s.replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
+        vc = s.value_counts().to_dict()
+        total = int(len(df_full)) + n_norec
+    else:
+        vc = {}
+        total = n_norec
+
+    if n_norec > 0:
+        vc["NO RECIBIDOS"] = int(vc.get("NO RECIBIDOS", 0)) + n_norec
+
     filas = [
         {
             "ESTADO": k,
@@ -670,6 +723,8 @@ def obtener_colores_estado(estado):
         return "#d4edda", "#155724"
     elif "ANULAD" in estado or "RECHAZAD" in estado:
         return "#e2e3e5", "#383d41"
+    elif "NO RECIBID" in estado:
+        return "#f1f5f9", "#475569"
     elif "CONTRATISTA" in estado or "EMPRESA" in estado:
         return "#fff3cd", "#856404"
     elif estado == "SUPERVISION":
@@ -684,6 +739,8 @@ def color_barra_responsable(valor: str) -> str:
         return "#28a745"
     if "ANULAD" in v or "RECHAZAD" in v:
         return "#6c757d"
+    if "NO RECIBID" in v:
+        return "#94a3b8"
     if "CONTRATISTA" in v or "EMPRESA" in v:
         return "#ffc107"
     if "SUPERVISION" in v:
@@ -708,6 +765,7 @@ def renderizar_grafico_avance_revisiones(df_rev_res: pd.DataFrame, clave_unica: 
         "Revisión Numérica Abierta (0, 1, 2...)": "Numérica Abierta (95%)",
         "Revisión Numérica Cerrada (0, 1, 2... - CERRADO)": "Numérica Cerrada (100%)",
         "Sin Revisión Definida": "Sin Revisión (0%)",
+        "No Recibidos (Faltantes vs. Entregables)": "No Recibidos (0%)",
         "Excluidos del Avance (Anulados / Rechazados)": "Excluidos (N/A)",
     }
     mapa_colores = {
@@ -715,6 +773,7 @@ def renderizar_grafico_avance_revisiones(df_rev_res: pd.DataFrame, clave_unica: 
         "Numérica Abierta (95%)": "#3b82f6",
         "Numérica Cerrada (100%)": "#10b981",
         "Sin Revisión (0%)": "#9ca3af",
+        "No Recibidos (0%)": "#94a3b8",
         "Excluidos (N/A)": "#6b7280",
     }
 
@@ -750,20 +809,32 @@ def renderizar_grafico_avance_revisiones(df_rev_res: pd.DataFrame, clave_unica: 
     st.plotly_chart(fig_rev, width="stretch", key=f"graf_rev_{clave_unica}")
 
 
-def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_carpeta: str):
-    if df_t is None or df_t.empty:
+def renderizar_graficos_carpeta(
+    df_t: pd.DataFrame,
+    col_pendiente: str,
+    nombre_carpeta: str,
+    no_recibidos_extra: int = 0,
+):
+    n_norec = max(0, int(no_recibidos_extra or 0))
+    if (df_t is None or df_t.empty) and n_norec == 0:
         return
 
     g1, g2, g3 = st.columns(3)
     with g1:
-        col_pen_real = resolver_col_pendiente(df_t, col_pendiente)
-        if col_pen_real:
-            serie_p = df_t[col_pen_real].fillna("").astype(str).str.strip()
-            serie_p = serie_p.replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
-            mask_anu = obtener_mascara_anulados_o_rechazados(df_t, col_pendiente)
-            serie_p = serie_p.mask(mask_anu, "ANULADO")
-            df_p = serie_p.value_counts().reset_index()
-            df_p.columns = ["RESPONSABLE", "CANTIDAD"]
+        col_pen_real = resolver_col_pendiente(df_t, col_pendiente) if (df_t is not None and not df_t.empty) else None
+        if col_pen_real or n_norec > 0:
+            if col_pen_real:
+                serie_p = df_t[col_pen_real].fillna("").astype(str).str.strip()
+                serie_p = serie_p.replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
+                mask_anu = obtener_mascara_anulados_o_rechazados(df_t, col_pendiente)
+                serie_p = serie_p.mask(mask_anu, "ANULADO")
+                conteos_p = serie_p.value_counts().to_dict()
+            else:
+                conteos_p = {}
+            if n_norec > 0:
+                conteos_p["NO RECIBIDOS"] = int(conteos_p.get("NO RECIBIDOS", 0)) + n_norec
+
+            df_p = pd.DataFrame(list(conteos_p.items()), columns=["RESPONSABLE", "CANTIDAD"])
             mapa_colores = {r: color_barra_responsable(r) for r in df_p["RESPONSABLE"]}
 
             fig_p = px.bar(
@@ -786,7 +857,7 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
             st.plotly_chart(fig_p, width="stretch", key=f"graf_pen_{nombre_carpeta}")
 
     with g2:
-        df_est = construir_tabla_resumen_por_estado(df_t, incluir_total=False)
+        df_est = construir_tabla_resumen_por_estado(df_t, incluir_total=False, no_recibidos_extra=n_norec)
         if not df_est.empty:
             fig_e = px.bar(
                 df_est,
@@ -807,7 +878,7 @@ def renderizar_graficos_carpeta(df_t: pd.DataFrame, col_pendiente: str, nombre_c
             st.plotly_chart(fig_e, width="stretch", key=f"graf_est_{nombre_carpeta}")
 
     with g3:
-        df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente)
+        df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente, no_recibidos_extra=n_norec)
         renderizar_grafico_avance_revisiones(
             df_rev_res,
             clave_unica=f"carp_{nombre_carpeta}",
@@ -1054,7 +1125,7 @@ def exportar_reporte_ejecutivo_pdf(
     metadata: dict,
     ruta_logo: str,
 ) -> bytes:
-    """Genera el Reporte Ejecutivo Gerencial en PDF con carátula global y secciones por Alcance/Subproyecto/Tipo/Contrato."""
+    """Genera el Reporte Ejecutivo Gerencial en PDF con carátula global y secciones jerárquicas."""
     def _pie_pagina(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 8.5)
@@ -1104,19 +1175,19 @@ def exportar_reporte_ejecutivo_pdf(
     )
     st_hdr = ParagraphStyle(
         "HdrEj", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=7.2, leading=9, textColor=colors.whitesmoke,
+        fontSize=7.0, leading=8.8, textColor=colors.whitesmoke,
     )
     st_cell = ParagraphStyle(
         "CellEj", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=7.2, leading=9, textColor=colors.HexColor("#1A202C"),
+        fontSize=7.0, leading=8.8, textColor=colors.HexColor("#1A202C"),
     )
     st_cell_sm = ParagraphStyle(
         "CellEjSm", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=6.8, leading=8.5, textColor=colors.HexColor("#1A202C"),
+        fontSize=6.6, leading=8.2, textColor=colors.HexColor("#1A202C"),
     )
     st_kpi_lbl = ParagraphStyle(
         "KpiLbl", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=6.8, leading=8.5, alignment=1, textColor=colors.HexColor("#4A5568"),
+        fontSize=6.5, leading=8.2, alignment=1, textColor=colors.HexColor("#4A5568"),
     )
 
     def _st_seccion(paleta: dict):
@@ -1126,7 +1197,7 @@ def exportar_reporte_ejecutivo_pdf(
             spaceBefore=5, spaceAfter=3,
         )
 
-    def _st_cell_bold(paleta: dict, size: float = 7.2):
+    def _st_cell_bold(paleta: dict, size: float = 7.0):
         return ParagraphStyle(
             f"CBold_{paleta['primario']}_{size}", parent=styles["Normal"], fontName="Helvetica-Bold",
             fontSize=size, leading=size + 2, textColor=colors.HexColor(paleta["primario"]),
@@ -1135,7 +1206,7 @@ def exportar_reporte_ejecutivo_pdf(
     def _st_kpi_val(paleta: dict):
         return ParagraphStyle(
             f"KpiVal_{paleta['primario']}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=12, leading=15, alignment=1, textColor=colors.HexColor(paleta["primario"]),
+            fontSize=11.5, leading=14.5, alignment=1, textColor=colors.HexColor(paleta["primario"]),
         )
 
     def _bloque_encabezado(etiqueta_nivel: str, titulo: str, subtitulo: str, paleta: dict):
@@ -1162,13 +1233,15 @@ def exportar_reporte_ejecutivo_pdf(
         cer = int(df_sub["CERRADOS"].sum()) if not df_sub.empty else 0
         anu = int(df_sub["ANULADOS"].sum()) if not df_sub.empty else 0
         pen = int(df_sub["PENDIENTES"].sum()) if not df_sub.empty else 0
+        nrec = int(df_sub["NO RECIBIDOS"].sum()) if ("NO RECIBIDOS" in df_sub.columns and not df_sub.empty) else 0
         base_doc = tot - anu
         av_doc = round(cer / base_doc * 100, 1) if base_doc > 0 else 0.0
 
         av_fis = 0.0
         if df_docs_sub is not None and not df_docs_sub.empty and "AVANCE_FISICO" in df_docs_sub.columns:
             s_av = pd.to_numeric(df_docs_sub["AVANCE_FISICO"], errors="coerce").dropna()
-            av_fis = round(float(s_av.mean()), 1) if len(s_av) > 0 else 0.0
+            denom = len(s_av) + nrec
+            av_fis = round(float(s_av.sum()) / denom, 1) if denom > 0 else 0.0
 
         st_kv = _st_kpi_val(paleta)
         datos_kpi = [
@@ -1177,6 +1250,7 @@ def exportar_reporte_ejecutivo_pdf(
                 Paragraph("CERRADOS", st_kpi_lbl),
                 Paragraph("ANULADOS", st_kpi_lbl),
                 Paragraph("PENDIENTES", st_kpi_lbl),
+                Paragraph("NO RECIB.", st_kpi_lbl),
                 Paragraph("AVANCE DOC.", st_kpi_lbl),
                 Paragraph("AVANCE FÍSICO", st_kpi_lbl),
             ],
@@ -1185,11 +1259,12 @@ def exportar_reporte_ejecutivo_pdf(
                 Paragraph(f"<font color='#155724'>{cer:,}</font>", st_kv),
                 Paragraph(f"<font color='#4A5568'>{anu:,}</font>", st_kv),
                 Paragraph(f"<font color='#B7791F'>{pen:,}</font>", st_kv),
+                Paragraph(f"<font color='#475569'>{nrec:,}</font>", st_kv),
                 Paragraph(f"<font color='#2B6CB0'>{av_doc:.1f}%</font>", st_kv),
                 Paragraph(f"<font color='{paleta['primario']}'>{av_fis:.1f}%</font>", st_kv),
             ],
         ]
-        t_kpi = Table(datos_kpi, colWidths=[ancho_util / 6] * 6)
+        t_kpi = Table(datos_kpi, colWidths=[ancho_util / 7] * 7)
         t_kpi.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(paleta["alterno"])),
             ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor(paleta["primario"])),
@@ -1198,15 +1273,6 @@ def exportar_reporte_ejecutivo_pdf(
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ]))
         return t_kpi
-
-    def _calcular_avance_fisico_por_grupo(df_docs_sub: pd.DataFrame, col_grupo: str) -> dict:
-        mapa = {}
-        if df_docs_sub is None or df_docs_sub.empty or col_grupo not in df_docs_sub.columns:
-            return mapa
-        for k, grp in df_docs_sub.groupby(col_grupo):
-            s_av = pd.to_numeric(grp["AVANCE_FISICO"], errors="coerce").dropna()
-            mapa[k] = round(float(s_av.mean()), 1) if len(s_av) > 0 else 0.0
-        return mapa
 
     def _tabla_agrupada(
         df_sub: pd.DataFrame,
@@ -1219,9 +1285,13 @@ def exportar_reporte_ejecutivo_pdf(
         if df_sub is None or df_sub.empty:
             return Paragraph("Sin registros.", st_cell)
 
-        grp = df_sub.groupby(col_grupo, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]].sum()
-        if col_hijo and col_hijo in df_sub.columns:
-            conteos = df_sub.groupby(col_grupo)[col_hijo].nunique().reset_index(name="_HIJOS")
+        df_tmp = df_sub.copy()
+        if "NO RECIBIDOS" not in df_tmp.columns:
+            df_tmp["NO RECIBIDOS"] = 0
+
+        grp = df_tmp.groupby(col_grupo, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS", "TOTAL"]].sum()
+        if col_hijo and col_hijo in df_tmp.columns:
+            conteos = df_tmp.groupby(col_grupo)[col_hijo].nunique().reset_index(name="_HIJOS")
             grp = grp.merge(conteos, on=col_grupo, how="left")
 
         base_v = (grp["TOTAL"] - grp["ANULADOS"]).replace(0, 1)
@@ -1230,32 +1300,41 @@ def exportar_reporte_ejecutivo_pdf(
             (grp["CERRADOS"] / base_v * 100).round(1),
             0.0,
         )
-        mapa_av_fis = _calcular_avance_fisico_por_grupo(df_docs_sub, col_grupo)
-        grp["AVANCE FÍSICO (%)"] = grp[col_grupo].map(lambda x: mapa_av_fis.get(x, 0.0))
 
+        mapa_av_fis = {}
+        if df_docs_sub is not None and not df_docs_sub.empty and col_grupo in df_docs_sub.columns:
+            for k, g_d in df_docs_sub.groupby(col_grupo):
+                nrec_k = int(grp.loc[grp[col_grupo] == k, "NO RECIBIDOS"].sum())
+                s_av = pd.to_numeric(g_d["AVANCE_FISICO"], errors="coerce").dropna()
+                denom_k = len(s_av) + nrec_k
+                mapa_av_fis[k] = round(float(s_av.sum()) / denom_k, 1) if denom_k > 0 else 0.0
+
+        grp["AVANCE FÍSICO (%)"] = grp[col_grupo].map(lambda x: mapa_av_fis.get(x, 0.0))
         grp = grp.sort_values(by=col_grupo, key=lambda s: s.astype(str).str.upper(), kind="stable")
 
         tot_c = int(grp["CERRADOS"].sum())
         tot_a = int(grp["ANULADOS"].sum())
         tot_p = int(grp["PENDIENTES"].sum())
+        tot_nr = int(grp["NO RECIBIDOS"].sum())
         tot_t = int(grp["TOTAL"].sum())
         tot_av_doc = round(tot_c / (tot_t - tot_a) * 100, 1) if (tot_t - tot_a) > 0 else 0.0
         s_av_tot = pd.to_numeric(df_docs_sub["AVANCE_FISICO"], errors="coerce").dropna() if (df_docs_sub is not None and not df_docs_sub.empty) else pd.Series(dtype=float)
-        tot_av_fis = round(float(s_av_tot.mean()), 1) if len(s_av_tot) > 0 else 0.0
+        denom_tot = len(s_av_tot) + tot_nr
+        tot_av_fis = round(float(s_av_tot.sum()) / denom_tot, 1) if denom_tot > 0 else 0.0
         st_cb = _st_cell_bold(paleta)
 
         tiene_hijo = bool(col_hijo and "_HIJOS" in grp.columns)
         if tiene_hijo:
-            headers = [col_grupo, etiqueta_hijo or col_hijo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE DOC.", "AVANCE FÍS."]
+            headers = [col_grupo, etiqueta_hijo or col_hijo, "CERR.", "ANUL.", "PEND.", "NO REC.", "TOTAL", "AV. DOC.", "AV. FÍS."]
             anchos = [
-                ancho_util * 0.30, ancho_util * 0.10,
-                ancho_util * 0.09, ancho_util * 0.09, ancho_util * 0.10, ancho_util * 0.09, ancho_util * 0.11, ancho_util * 0.12,
+                ancho_util * 0.28, ancho_util * 0.09,
+                ancho_util * 0.08, ancho_util * 0.08, ancho_util * 0.08, ancho_util * 0.08, ancho_util * 0.09, ancho_util * 0.11, ancho_util * 0.11,
             ]
         else:
-            headers = [col_grupo, "CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL", "AVANCE DOC.", "AVANCE FÍS."]
+            headers = [col_grupo, "CERR.", "ANUL.", "PEND.", "NO REC.", "TOTAL", "AV. DOC.", "AV. FÍS."]
             anchos = [
-                ancho_util * 0.36,
-                ancho_util * 0.10, ancho_util * 0.10, ancho_util * 0.11, ancho_util * 0.10, ancho_util * 0.11, ancho_util * 0.12,
+                ancho_util * 0.34,
+                ancho_util * 0.085, ancho_util * 0.085, ancho_util * 0.09, ancho_util * 0.085, ancho_util * 0.095, ancho_util * 0.11, ancho_util * 0.11,
             ]
 
         mat = [[Paragraph(h, st_hdr) for h in headers]]
@@ -1267,6 +1346,7 @@ def exportar_reporte_ejecutivo_pdf(
                 Paragraph(f"{int(r['CERRADOS']):,}", st_cell),
                 Paragraph(f"{int(r['ANULADOS']):,}", st_cell),
                 Paragraph(f"{int(r['PENDIENTES']):,}", st_cell),
+                Paragraph(f"{int(r['NO RECIBIDOS']):,}", st_cell),
                 Paragraph(f"{int(r['TOTAL']):,}", st_cell),
                 Paragraph(f"{float(r['AVANCE DOC. (%)']):.1f}%", st_cell),
                 Paragraph(f"{float(r['AVANCE FÍSICO (%)']):.1f}%", st_cell),
@@ -1280,6 +1360,7 @@ def exportar_reporte_ejecutivo_pdf(
             Paragraph(f"{tot_c:,}", st_cb),
             Paragraph(f"{tot_a:,}", st_cb),
             Paragraph(f"{tot_p:,}", st_cb),
+            Paragraph(f"{tot_nr:,}", st_cb),
             Paragraph(f"{tot_t:,}", st_cb),
             Paragraph(f"{tot_av_doc:.1f}%", st_cb),
             Paragraph(f"{tot_av_fis:.1f}%", st_cb),
@@ -1305,9 +1386,13 @@ def exportar_reporte_ejecutivo_pdf(
         if df_sub is None or df_sub.empty:
             return Paragraph("Sin registros.", st_cell)
 
+        df_tmp = df_sub.copy()
+        if "NO RECIBIDOS" not in df_tmp.columns:
+            df_tmp["NO RECIBIDOS"] = 0
+
         grp = (
-            df_sub.groupby(["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO"], as_index=False)[
-                ["CERRADOS", "ANULADOS", "PENDIENTES", "TOTAL"]
+            df_tmp.groupby(["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO"], as_index=False)[
+                ["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS", "TOTAL"]
             ]
             .sum()
             .sort_values(
@@ -1323,21 +1408,30 @@ def exportar_reporte_ejecutivo_pdf(
         mapa_fis = {}
         if df_docs_sub is not None and not df_docs_sub.empty:
             for keys, g_d in df_docs_sub.groupby(["ALCANCE", "SUBPROYECTO", "TIPO_OBRA", "CONTRATO"]):
+                nrec_k = int(grp.loc[
+                    (grp["ALCANCE"] == keys[0])
+                    & (grp["SUBPROYECTO"] == keys[1])
+                    & (grp["TIPO DE OBRA"] == keys[2])
+                    & (grp["CONTRATO"] == keys[3]),
+                    "NO RECIBIDOS",
+                ].sum())
                 s_av = pd.to_numeric(g_d["AVANCE_FISICO"], errors="coerce").dropna()
-                mapa_fis[keys] = round(float(s_av.mean()), 1) if len(s_av) > 0 else 0.0
+                denom_k = len(s_av) + nrec_k
+                mapa_fis[keys] = round(float(s_av.sum()) / denom_k, 1) if denom_k > 0 else 0.0
 
-        headers = ["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO", "CERR.", "ANUL.", "PEND.", "TOTAL", "AV. DOC.", "AV. FÍS."]
+        headers = ["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO", "CERR.", "ANUL.", "PEND.", "N.REC", "TOTAL", "AV.DOC", "AV.FÍS"]
         anchos = [
-            ancho_util * 0.13,
-            ancho_util * 0.16,
-            ancho_util * 0.13,
-            ancho_util * 0.22,
-            ancho_util * 0.055,
-            ancho_util * 0.055,
-            ancho_util * 0.055,
-            ancho_util * 0.055,
-            ancho_util * 0.07,
-            ancho_util * 0.07,
+            ancho_util * 0.12,
+            ancho_util * 0.15,
+            ancho_util * 0.12,
+            ancho_util * 0.21,
+            ancho_util * 0.052,
+            ancho_util * 0.052,
+            ancho_util * 0.052,
+            ancho_util * 0.052,
+            ancho_util * 0.056,
+            ancho_util * 0.068,
+            ancho_util * 0.068,
         ]
 
         mat = [[Paragraph(h, st_hdr) for h in headers]]
@@ -1363,7 +1457,7 @@ def exportar_reporte_ejecutivo_pdf(
             prev_alc, prev_proy, prev_tipo = alc_v, proy_v, tipo_v
 
             av_fis_v = mapa_fis.get((alc_v, proy_v, tipo_v, cont_v), 0.0)
-            st_alc_bold = _st_cell_bold(pal_alc, size=6.8)
+            st_alc_bold = _st_cell_bold(pal_alc, size=6.6)
             mat.append([
                 Paragraph(_esc(mostrar_alc), st_alc_bold),
                 Paragraph(_esc(mostrar_proy), st_cell_sm),
@@ -1372,6 +1466,7 @@ def exportar_reporte_ejecutivo_pdf(
                 Paragraph(f"{int(r['CERRADOS']):,}", st_cell_sm),
                 Paragraph(f"{int(r['ANULADOS']):,}", st_cell_sm),
                 Paragraph(f"{int(r['PENDIENTES']):,}", st_cell_sm),
+                Paragraph(f"{int(r['NO RECIBIDOS']):,}", st_cell_sm),
                 Paragraph(f"{int(r['TOTAL']):,}", st_cell_sm),
                 Paragraph(f"{float(r['AVANCE DOC. (%)']):.1f}%", st_cell_sm),
                 Paragraph(f"{av_fis_v:.1f}%", st_cell_sm),
@@ -1385,13 +1480,13 @@ def exportar_reporte_ejecutivo_pdf(
         t.setStyle(TableStyle(estilos))
         return t
 
-    def _bloque_revisiones_y_estado(df_docs_sub: pd.DataFrame, paleta: dict):
+    def _bloque_revisiones_y_estado(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, paleta: dict):
         ancho_lado = (ancho_util - 16) / 2
         st_sec = _st_seccion(paleta)
         st_cb = _st_cell_bold(paleta)
+        nrec_sub = int(df_sub["NO RECIBIDOS"].sum()) if ("NO RECIBIDOS" in df_sub.columns and not df_sub.empty) else 0
 
-        # Tabla 1: Avance Físico por Revisiones
-        df_rev = construir_resumen_avance_revisiones(df_docs_sub)
+        df_rev = construir_resumen_avance_revisiones(df_docs_sub, no_recibidos_extra=nrec_sub)
         if df_rev is None or df_rev.empty:
             t_rev = Paragraph("Sin datos de revisiones.", st_cell)
         else:
@@ -1415,8 +1510,7 @@ def exportar_reporte_ejecutivo_pdf(
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
             ]))
 
-        # Tabla 2: Resumen por Estado
-        df_est = construir_tabla_resumen_por_estado(df_docs_sub, incluir_total=True)
+        df_est = construir_tabla_resumen_por_estado(df_docs_sub, incluir_total=True, no_recibidos_extra=nrec_sub)
         if df_est is None or df_est.empty:
             t_est = Paragraph("Sin datos de estado.", st_cell)
         else:
@@ -1491,9 +1585,7 @@ def exportar_reporte_ejecutivo_pdf(
     alcances_ordenados = sorted(df_glob["ALCANCE"].dropna().unique().tolist(), key=lambda x: str(x).upper())
     mapa_paletas_alc = {alc: PALETAS_ALCANCE[i % len(PALETAS_ALCANCE)] for i, alc in enumerate(alcances_ordenados)}
 
-    # ==========================================================
     # 0. CARÁTULA GLOBAL
-    # ==========================================================
     n_alc = int(df_glob["ALCANCE"].nunique())
     n_sub = int(df_glob["SUBPROYECTO"].nunique())
     n_tip = int(df_glob.groupby(["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA"]).ngroups)
@@ -1514,9 +1606,7 @@ def exportar_reporte_ejecutivo_pdf(
     elements.append(Paragraph("DESGLOSE DE SUBPROYECTOS, TIPOS DE OBRA Y CONTRATOS", _st_seccion(PALETA_GLOBAL)))
     elements.append(_tabla_desglose_portada(df_glob, df_docs, mapa_paletas_alc))
 
-    # ==========================================================
     # 1. ALCANCE -> 2. SUBPROYECTO -> 3. TIPO DE OBRA -> 4. CONTRATO
-    # ==========================================================
     for alc in alcances_ordenados:
         paleta = mapa_paletas_alc[alc]
         st_sec_alc = _st_seccion(paleta)
@@ -1546,7 +1636,7 @@ def exportar_reporte_ejecutivo_pdf(
             elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
             elements.append(_tabla_agrupada(df_a, df_docs_a, "CARPETA", paleta))
             elements.append(Spacer(1, 8))
-            elements.append(_bloque_revisiones_y_estado(df_docs_a, paleta))
+            elements.append(_bloque_revisiones_y_estado(df_a, df_docs_a, paleta))
             continue
 
         if n_sub_a > 1:
@@ -1563,7 +1653,7 @@ def exportar_reporte_ejecutivo_pdf(
             elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_sec_alc))
             elements.append(_tabla_agrupada(df_a, df_docs_a, "SUBPROYECTO", paleta, col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS OBRA"))
             elements.append(Spacer(1, 8))
-            elements.append(_bloque_revisiones_y_estado(df_docs_a, paleta))
+            elements.append(_bloque_revisiones_y_estado(df_a, df_docs_a, paleta))
 
         for proy in sorted(df_a["SUBPROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
             df_p = _filtrar_res(df_a, proy=proy)
@@ -1589,7 +1679,7 @@ def exportar_reporte_ejecutivo_pdf(
                 elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
                 elements.append(_tabla_agrupada(df_p, df_docs_p, "CARPETA", paleta))
                 elements.append(Spacer(1, 8))
-                elements.append(_bloque_revisiones_y_estado(df_docs_p, paleta))
+                elements.append(_bloque_revisiones_y_estado(df_p, df_docs_p, paleta))
                 continue
 
             if n_tip_p > 1:
@@ -1606,7 +1696,7 @@ def exportar_reporte_ejecutivo_pdf(
                 elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_sec_alc))
                 elements.append(_tabla_agrupada(df_p, df_docs_p, "TIPO DE OBRA", paleta, col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
                 elements.append(Spacer(1, 8))
-                elements.append(_bloque_revisiones_y_estado(df_docs_p, paleta))
+                elements.append(_bloque_revisiones_y_estado(df_p, df_docs_p, paleta))
 
             for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
                 df_to = _filtrar_res(df_p, tipo=tipo)
@@ -1631,7 +1721,7 @@ def exportar_reporte_ejecutivo_pdf(
                     elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
                     elements.append(_tabla_agrupada(df_to, df_docs_to, "CARPETA", paleta))
                     elements.append(Spacer(1, 8))
-                    elements.append(_bloque_revisiones_y_estado(df_docs_to, paleta))
+                    elements.append(_bloque_revisiones_y_estado(df_to, df_docs_to, paleta))
                 else:
                     elements.append(PageBreak())
                     elements.append(_bloque_encabezado(
@@ -1646,7 +1736,7 @@ def exportar_reporte_ejecutivo_pdf(
                     elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_sec_alc))
                     elements.append(_tabla_agrupada(df_to, df_docs_to, "CONTRATO", paleta, col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
                     elements.append(Spacer(1, 8))
-                    elements.append(_bloque_revisiones_y_estado(df_docs_to, paleta))
+                    elements.append(_bloque_revisiones_y_estado(df_to, df_docs_to, paleta))
 
                     for cont in contratos_tipo:
                         df_ct = _filtrar_res(df_to, cont=cont)
@@ -1666,7 +1756,7 @@ def exportar_reporte_ejecutivo_pdf(
                         elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
                         elements.append(_tabla_agrupada(df_ct, df_docs_ct, "CARPETA", paleta))
                         elements.append(Spacer(1, 8))
-                        elements.append(_bloque_revisiones_y_estado(df_docs_ct, paleta))
+                        elements.append(_bloque_revisiones_y_estado(df_ct, df_docs_ct, paleta))
 
     doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
     buf.seek(0)
@@ -1723,28 +1813,32 @@ def _render_vista_carpeta(
     diag_carp: str,
     contrato_sel: str,
     metadata_base: dict,
+    cantidad_entregables: int = 0,
 ):
     if diag_carp:
         st.caption(f"Fuente: {diag_carp}")
 
-    res_k = construir_resumen_carpeta(df_t, col_pendiente)
-    k1, k2, k3, k4, k5, k6 = st.columns(6)
-    k1.metric("📄 Total", res_k["TOTAL"])
-    k2.metric("✅ Cerrados", res_k["CERRADOS"], help="Solo documentos con estado/pendiente CERRADO (sin anulados)")
-    k3.metric("🚫 Anulados", res_k["ANULADOS"], help="Documentos anulados o rechazados")
+    res_k = construir_resumen_carpeta(df_t, col_pendiente, cantidad_entregables=cantidad_entregables)
+    no_rec = res_k["NO RECIBIDOS"]
+
+    k1, k2, k3, k4, k5, k6, k7 = st.columns(7)
+    k1.metric("📄 Total", res_k["TOTAL"], help="Total esperado (o encontrados si no hay meta fija)")
+    k2.metric("✅ Cerrados", res_k["CERRADOS"])
+    k3.metric("🚫 Anulados", res_k["ANULADOS"])
     k4.metric("⏳ Pendientes", res_k["PENDIENTES"])
-    k5.metric("📊 Avance Doc.", f"{res_k['AVANCE DOC. (%)']:.1f}%", help="Cerrados / (Total - Anulados)")
-    k6.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | Anulado/Rechazado: N/A")
+    k5.metric("📭 No Recibidos", no_rec, help="Entregables esperados aún no cargados en ACC (0% avance)")
+    k6.metric("📊 Avance Doc.", f"{res_k['AVANCE DOC. (%)']:.1f}%", help="Cerrados / (Total - Anulados)")
+    k7.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | No recibidos: 0% | Anulado: N/A")
 
     if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos"):
         st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
 
-    renderizar_graficos_carpeta(df_t, col_pendiente, nombre_carpeta)
+    renderizar_graficos_carpeta(df_t, col_pendiente, nombre_carpeta, no_recibidos_extra=no_rec)
 
     col_res1, col_res2 = st.columns(2)
     with col_res1:
         with st.expander("📐 Cuadro Resumen de Avance Físico por Revisiones", expanded=True):
-            df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente)
+            df_rev_res = construir_resumen_avance_revisiones(df_t, col_pendiente, no_recibidos_extra=no_rec)
             df_rev_vis = df_rev_res.copy()
             df_rev_vis["AVANCE PONDERADO (%)"] = df_rev_vis["AVANCE PONDERADO (%)"].apply(
                 lambda v: "N/A" if pd.isna(v) else f"{float(v):.1f}%"
@@ -1753,7 +1847,7 @@ def _render_vista_carpeta(
 
     with col_res2:
         with st.expander("📌 Tabla Resumen por Estado del Documento", expanded=True):
-            df_res_estado = construir_tabla_resumen_por_estado(df_t, incluir_total=True)
+            df_res_estado = construir_tabla_resumen_por_estado(df_t, incluir_total=True, no_recibidos_extra=no_rec)
             st.dataframe(
                 df_res_estado,
                 width="stretch",
@@ -1858,9 +1952,9 @@ def _render_vista_carpeta(
                 mask_b = mask_b | df_filtrado[col_b].astype(str).str.contains(f_busq, case=False, na=False)
         df_filtrado = df_filtrado[mask_b]
 
-    st.caption(f"Mostrando **{len(df_filtrado)}** de **{len(df_c_u)}** documentos en `{nombre_carpeta}`")
+    st.caption(f"Mostrando **{len(df_filtrado)}** de **{len(df_c_u)}** documentos recibidos en `{nombre_carpeta}`")
     if df_filtrado.empty:
-        st.warning("No hay registros para mostrar en esta carpeta con el filtro o corte actual.")
+        st.warning("No hay registros recibidos para mostrar en esta carpeta con el filtro o corte actual.")
     else:
         df_display, col_cfg = preparar_df_con_links(df_filtrado, df_t)
         st.dataframe(
@@ -1992,6 +2086,7 @@ datos_completos = paquete_contrato.get("datos_completos", {})
 col_pendiente = paquete_contrato.get("col_pendiente", "PENDIENTE POR")
 diagnosticos = paquete_contrato.get("diagnosticos", {})
 grupos_carpetas = paquete_contrato.get("grupos_carpetas", {})
+entregables_carpetas = paquete_contrato.get("entregables_carpetas", {})
 
 fecha_export_str = obtener_hora_peru().strftime("%d/%m/%Y %H:%M")
 metadata_base = {
@@ -2042,10 +2137,14 @@ if modo_vista == "📁 Detalle de Contrato":
             else:
                 dfs_v_all, dfs_t_all = [], []
                 filas_res_carp_contrato = []
+                total_entregables_sel = 0
                 for nom_c in carpetas_sel_todas:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
-                    rk_c = construir_resumen_carpeta(df_ti, col_pendiente)
+                    cant_ent_c = entregables_carpetas.get(nom_c, 0)
+                    rk_c = construir_resumen_carpeta(df_ti, col_pendiente, cantidad_entregables=cant_ent_c)
+                    total_entregables_sel += (rk_c["TOTAL"] - rk_c["ANULADOS"])
+
                     filas_res_carp_contrato.append({
                         "CARPETA": nom_c,
                         "APARTADO": grupos_carpetas.get(nom_c, "OPERATIVA"),
@@ -2075,18 +2174,23 @@ if modo_vista == "📁 Detalle de Contrato":
                     df_c=df_v_todas,
                     df_t=df_t_todas,
                     col_pendiente=col_pendiente,
-                    diag_carp=f"Consolidado de {len(carpetas_sel_todas)} carpetas ({len(df_t_todas)} documentos)",
+                    diag_carp=f"Consolidado de {len(carpetas_sel_todas)} carpetas ({len(df_t_todas)} documentos recibidos)",
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
+                    cantidad_entregables=total_entregables_sel,
                 )
         idx_tab += 1
 
         if nombres_cierre:
             with pestanas[idx_tab]:
                 dfs_v_cie, dfs_t_cie = [], []
+                total_ent_cierre = 0
                 for nom_c in nombres_cierre:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
+                    cant_ent_c = entregables_carpetas.get(nom_c, 0)
+                    rk_c = construir_resumen_carpeta(df_ti, col_pendiente, cantidad_entregables=cant_ent_c)
+                    total_ent_cierre += (rk_c["TOTAL"] - rk_c["ANULADOS"])
                     if not df_vi.empty:
                         if "CARPETA" not in df_vi.columns:
                             df_vi.insert(0, "CARPETA", nom_c)
@@ -2100,9 +2204,10 @@ if modo_vista == "📁 Detalle de Contrato":
                     df_c=df_v_cierre,
                     df_t=df_t_cierre,
                     col_pendiente=col_pendiente,
-                    diag_carp=f"Apartado Cierre Documental ({len(nombres_cierre)} carpetas, {len(df_t_cierre)} documentos)",
+                    diag_carp=f"Apartado Cierre Documental ({len(nombres_cierre)} carpetas, {len(df_t_cierre)} documentos recibidos)",
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
+                    cantidad_entregables=total_ent_cierre,
                 )
             idx_tab += 1
 
@@ -2116,6 +2221,7 @@ if modo_vista == "📁 Detalle de Contrato":
                     diag_carp=diagnosticos.get(nombre_carpeta, ""),
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
+                    cantidad_entregables=entregables_carpetas.get(nombre_carpeta, 0),
                 )
             idx_tab += 1
 
@@ -2174,6 +2280,7 @@ elif modo_vista == "🗂️ Consolidado":
             grupos_dfs = {}
             filas_detalle = []
             dfs_todos_cons = []
+            total_norec_cons = 0
 
             for idx, c_ctx in enumerate(contratos_a_consolidar, start=1):
                 c_nom = c_ctx["_contrato"]
@@ -2184,11 +2291,13 @@ elif modo_vista == "🗂️ Consolidado":
                     version_cache=st.session_state.version_cache,
                 )
                 cp = res_c.get("col_pendiente", "PENDIENTE POR")
+                ents_c = res_c.get("entregables_carpetas", {})
                 for carp_nom, df_full in res_c.get("datos_completos", {}).items():
                     df_full_u = normalizar_columnas_mayusculas(df_full) if df_full is not None else pd.DataFrame()
                     if not df_full_u.empty:
                         dfs_todos_cons.append(df_full_u)
-                    rk = construir_resumen_carpeta(df_full_u, cp)
+                    rk = construir_resumen_carpeta(df_full_u, cp, cantidad_entregables=ents_c.get(carp_nom, 0))
+                    total_norec_cons += rk["NO RECIBIDOS"]
                     meta_fila = {
                         "ALCANCE": c_ctx["_alcance"],
                         "SUBPROYECTO": c_ctx["_subproyecto"],
@@ -2199,15 +2308,21 @@ elif modo_vista == "🗂️ Consolidado":
                     filas_detalle.append({**meta_fila, **rk})
                     clave_grupo = meta_fila[agrupar_por]
                     if clave_grupo not in grupos_dfs:
-                        grupos_dfs[clave_grupo] = {"dfs": [], "col_pendiente": cp}
+                        grupos_dfs[clave_grupo] = {"dfs": [], "col_pendiente": cp, "no_recibidos": 0}
                     if not df_full_u.empty:
                         grupos_dfs[clave_grupo]["dfs"].append(df_full_u)
+                    grupos_dfs[clave_grupo]["no_recibidos"] += rk["NO RECIBIDOS"]
                 barra.progress(idx / total_c, text=f"Consolidado: {idx}/{total_c} contrato(s) procesados")
 
             filas_agrupadas = []
             for clave_grupo, info_g in grupos_dfs.items():
                 df_comb = pd.concat(info_g["dfs"], ignore_index=True) if info_g["dfs"] else pd.DataFrame()
-                rk_g = construir_resumen_carpeta(df_comb, info_g["col_pendiente"])
+                cant_esp_g = (
+                    (len(df_comb) - int(obtener_mascara_anulados_o_rechazados(df_comb, info_g["col_pendiente"]).sum()) + info_g["no_recibidos"])
+                    if info_g["no_recibidos"] > 0
+                    else 0
+                )
+                rk_g = construir_resumen_carpeta(df_comb, info_g["col_pendiente"], cantidad_entregables=cant_esp_g)
                 filas_agrupadas.append({agrupar_por: clave_grupo, **rk_g})
 
             barra.empty()
@@ -2215,7 +2330,7 @@ elif modo_vista == "🗂️ Consolidado":
             st.session_state["consolidado_resultado"] = {
                 "df_agrupado": pd.DataFrame(filas_agrupadas),
                 "df_detalle": pd.DataFrame(filas_detalle),
-                "df_revisiones": construir_resumen_avance_revisiones(df_todos_comb),
+                "df_revisiones": construir_resumen_avance_revisiones(df_todos_comb, no_recibidos_extra=total_norec_cons),
                 "agrupar_por": agrupar_por,
                 "meta": {
                     "fecha": fecha_export_str,
@@ -2239,6 +2354,7 @@ elif modo_vista == "🗂️ Consolidado":
         cer_s = int(df_agrupado["CERRADOS"].sum())
         anu_s = int(df_agrupado["ANULADOS"].sum())
         pen_s = int(df_agrupado["PENDIENTES"].sum())
+        nrec_s = int(df_agrupado["NO RECIBIDOS"].sum()) if "NO RECIBIDOS" in df_agrupado.columns else 0
         base_doc_s = tot_s - anu_s
         av_doc_s = round((cer_s / base_doc_s * 100), 1) if base_doc_s > 0 else 0.0
         av_s = 0.0
@@ -2247,13 +2363,14 @@ elif modo_vista == "🗂️ Consolidado":
             if not fila_tot_rev.empty:
                 av_s = float(fila_tot_rev["AVANCE PONDERADO (%)"].iloc[0])
 
-        ks1, ks2, ks3, ks4, ks5, ks6 = st.columns(6)
+        ks1, ks2, ks3, ks4, ks5, ks6, ks7 = st.columns(7)
         ks1.metric("📄 Total", tot_s)
         ks2.metric("✅ Cerrados", cer_s)
         ks3.metric("🚫 Anulados", anu_s)
         ks4.metric("⏳ Pendientes", pen_s)
-        ks5.metric("📊 Avance Doc.", f"{av_doc_s:.1f}%")
-        ks6.metric("📈 Avance Físico", f"{av_s:.1f}%")
+        ks5.metric("📭 No Recibidos", nrec_s)
+        ks6.metric("📊 Avance Doc.", f"{av_doc_s:.1f}%")
+        ks7.metric("📈 Avance Físico", f"{av_s:.1f}%")
 
         if not df_rev_cons.empty:
             with st.expander("📐 Cuadro Resumen Consolidado de Avance Físico por Revisiones", expanded=True):
@@ -2268,9 +2385,14 @@ elif modo_vista == "🗂️ Consolidado":
             fig_s = px.bar(
                 df_agrupado,
                 x=agrup_actual,
-                y=["CERRADOS", "ANULADOS", "PENDIENTES"],
+                y=["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS"],
                 barmode="stack",
-                color_discrete_map={"CERRADOS": "#28a745", "ANULADOS": "#6c757d", "PENDIENTES": "#ffc107"},
+                color_discrete_map={
+                    "CERRADOS": "#28a745",
+                    "ANULADOS": "#6c757d",
+                    "PENDIENTES": "#ffc107",
+                    "NO RECIBIDOS": "#94a3b8",
+                },
                 title=f"📊 Estado Documentario por {agrup_actual.title()}",
             )
             fig_s.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
@@ -2320,10 +2442,10 @@ elif modo_vista == "🗂️ Consolidado":
     else:
         st.info("Selecciona los filtros que deseas consolidar y haz clic en **✅ Aplicar** para generar el reporte.")
 
-# --- 3. Reporte Global (con filtros de Alcance, Subproyecto, Tipo de Obra, Contrato y Reporte Ejecutivo PDF) ---
+# --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v5"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v6"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -2344,6 +2466,7 @@ elif modo_vista == "🌐 Reporte Global":
                     "url": item_c["url"],
                     "longitud_maxima": item_c["longitud_maxima"],
                     "grupo_carpeta": item_c["grupo_carpeta"],
+                    "cantidad_entregables": item_c["cantidad_entregables"],
                 }],
                 "urls_excluidas": item_c["urls_excluidas"],
                 "campos_personalizados": item_c["config_sub"].get("campos_personalizados", {}),
@@ -2368,7 +2491,7 @@ elif modo_vista == "🌐 Reporte Global":
                 df_doc_meta["CARPETA"] = item_c["carpeta"]
                 dfs_glob_all.append(df_doc_meta)
 
-            rk = construir_resumen_carpeta(df_full, cp)
+            rk = construir_resumen_carpeta(df_full, cp, cantidad_entregables=item_c["cantidad_entregables"])
             filas_glob.append({
                 "ALCANCE": item_c["alcance"],
                 "SUBPROYECTO": item_c["subproyecto"],
@@ -2433,7 +2556,8 @@ elif modo_vista == "🌐 Reporte Global":
             if f_carp:
                 df_docs_f = df_docs_f[df_docs_f["CARPETA"].isin(f_carp)]
 
-        df_rev_glob = construir_resumen_avance_revisiones(df_docs_f)
+        no_rec_glob = int(df_glob["NO RECIBIDOS"].sum()) if (not df_glob.empty and "NO RECIBIDOS" in df_glob.columns) else 0
+        df_rev_glob = construir_resumen_avance_revisiones(df_docs_f, no_recibidos_extra=no_rec_glob)
 
         if df_glob.empty:
             st.warning("No hay registros para los filtros seleccionados.")
@@ -2450,24 +2574,30 @@ elif modo_vista == "🌐 Reporte Global":
                 if not fila_t.empty:
                     av_g = float(fila_t["AVANCE PONDERADO (%)"].iloc[0])
 
-            kg1, kg2, kg3, kg4, kg5, kg6 = st.columns(6)
+            kg1, kg2, kg3, kg4, kg5, kg6, kg7 = st.columns(7)
             kg1.metric("📄 Total Global", tot_g)
             kg2.metric("✅ Cerrados", cer_g)
             kg3.metric("🚫 Anulados", anu_g)
             kg4.metric("⏳ Pendientes", pen_g)
-            kg5.metric("📊 Avance Doc.", f"{av_doc_g:.1f}%")
-            kg6.metric("📈 Avance Físico", f"{av_g:.1f}%")
+            kg5.metric("📭 No Recibidos", no_rec_glob)
+            kg6.metric("📊 Avance Doc.", f"{av_doc_g:.1f}%")
+            kg7.metric("📈 Avance Físico", f"{av_g:.1f}%")
 
             gg1, gg2 = st.columns(2)
             with gg1:
                 eje_x_glob = "CONTRATO" if (len(f_sub) == 1 or len(f_cont) > 0) else "SUBPROYECTO"
-                df_graf_g = df_glob.groupby(eje_x_glob, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES"]].sum()
+                df_graf_g = df_glob.groupby(eje_x_glob, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS"]].sum()
                 fig_g = px.bar(
                     df_graf_g,
                     x=eje_x_glob,
-                    y=["CERRADOS", "ANULADOS", "PENDIENTES"],
+                    y=["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS"],
                     barmode="stack",
-                    color_discrete_map={"CERRADOS": "#28a745", "ANULADOS": "#6c757d", "PENDIENTES": "#ffc107"},
+                    color_discrete_map={
+                        "CERRADOS": "#28a745",
+                        "ANULADOS": "#6c757d",
+                        "PENDIENTES": "#ffc107",
+                        "NO RECIBIDOS": "#94a3b8",
+                    },
                     title=f"📊 Estado Documentario Global por {eje_x_glob.title()}",
                 )
                 fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
