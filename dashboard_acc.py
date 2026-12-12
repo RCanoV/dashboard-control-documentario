@@ -810,6 +810,7 @@ def construir_tabla_resumen_por_estado(
     no_recibidos_extra: int = 0,
     apartados_por_carpeta: dict | None = None,
 ) -> pd.DataFrame:
+    """Subdivide la Tabla Resumen por Estado del Documento por APARTADO, con SUBTOTAL y TOTAL GENERAL."""
     n_norec = max(0, int(no_recibidos_extra or 0))
     ap_map = apartados_por_carpeta or {}
 
@@ -880,6 +881,165 @@ def construir_tabla_resumen_por_estado(
             "ESTADO": "TOTAL GENERAL",
             "CANTIDAD": total_global_real,
             "PORCENTAJE (%)": 100.0,
+        })
+
+    return pd.DataFrame(filas_salida)
+
+
+def construir_tabla_resumen_pendiente_por_carpeta(
+    df_full: pd.DataFrame,
+    col_pendiente: str = "PENDIENTE POR",
+    no_recibidos_extra: int = 0,
+    entregables_por_carpeta: dict | None = None,
+    apartados_por_carpeta: dict | None = None,
+) -> pd.DataFrame:
+    """
+    Construye un cuadro resumen de PENDIENTE POR subdividido por APARTADO y CARPETA,
+    con cada responsable como columna, más SUBTOTAL por apartado y TOTAL GENERAL.
+    """
+    ent_map = entregables_por_carpeta or {}
+    ap_map = apartados_por_carpeta or {}
+    n_norec = max(0, int(no_recibidos_extra or 0))
+
+    if (df_full is None or df_full.empty) and not ent_map and n_norec == 0:
+        return pd.DataFrame(columns=["APARTADO", "CARPETA", "TOTAL"])
+
+    df_src = pd.DataFrame()
+    col_pen_real = None
+    if df_full is not None and not df_full.empty:
+        df_src = df_full.copy()
+        col_pen_real = resolver_col_pendiente(df_src, col_pendiente)
+        if "CARPETA" not in df_src.columns:
+            df_src["CARPETA"] = "General"
+        df_src["CARPETA"] = (
+            df_src["CARPETA"]
+            .fillna("General")
+            .astype(str)
+            .str.strip()
+            .replace({"": "General", "nan": "General", "None": "General"})
+        )
+        if "APARTADO" not in df_src.columns:
+            df_src["APARTADO"] = df_src["CARPETA"].map(lambda c: ap_map.get(c, "OPERATIVA"))
+        df_src["APARTADO"] = (
+            df_src["APARTADO"]
+            .fillna("OPERATIVA")
+            .astype(str)
+            .str.strip()
+            .replace({"": "OPERATIVA", "nan": "OPERATIVA", "None": "OPERATIVA"})
+        )
+
+        if col_pen_real:
+            s_pen = (
+                df_src[col_pen_real]
+                .fillna("")
+                .astype(str)
+                .str.strip()
+                .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
+            )
+            mask_anu = obtener_mascara_anulados_o_rechazados(df_src, col_pendiente)
+            s_pen = s_pen.mask(mask_anu, "ANULADO")
+            df_src["_RESP_NORM"] = s_pen
+        else:
+            df_src["_RESP_NORM"] = "Sin Asignar"
+
+    # Pares (APARTADO, CARPETA) ordenados
+    pares_ordenados = []
+    if not df_src.empty:
+        for _, r_d in df_src[["APARTADO", "CARPETA"]].drop_duplicates().iterrows():
+            par = (str(r_d["APARTADO"]).strip() or "OPERATIVA", str(r_d["CARPETA"]).strip() or "General")
+            if par not in pares_ordenados:
+                pares_ordenados.append(par)
+
+    for c_key, c_ent in ent_map.items():
+        if int(c_ent or 0) > 0:
+            ap_k = str(ap_map.get(c_key, "CIERRE DOCUMENTAL")).strip() or "CIERRE DOCUMENTAL"
+            par = (ap_k, str(c_key).strip())
+            if par not in pares_ordenados:
+                pares_ordenados.append(par)
+
+    if not pares_ordenados:
+        pares_ordenados = [("CIERRE DOCUMENTAL" if n_norec > 0 else "OPERATIVA", "General")]
+
+    # Orden de columnas de responsables (abiertos primero, luego CERRADO, ANULADO, NO RECIBIDOS)
+    roles_todos = []
+    if not df_src.empty:
+        for r_val in df_src["_RESP_NORM"].unique():
+            if r_val not in roles_todos:
+                roles_todos.append(r_val)
+
+    roles_especiales_fin = ["CERRADO", "ANULADO", "NO RECIBIDOS"]
+    roles_abiertos = sorted([r for r in roles_todos if r.upper() not in roles_especiales_fin], key=lambda x: x.upper())
+    roles_cierre = [r for r in roles_especiales_fin if any(x.upper() == r for x in roles_todos)]
+    if (n_norec > 0 or any(int(v or 0) > 0 for v in ent_map.values())) and "NO RECIBIDOS" not in roles_cierre:
+        roles_cierre.append("NO RECIBIDOS")
+
+    cols_roles = roles_abiertos + roles_cierre
+
+    apartados_unicos = []
+    for ap_k, _ in pares_ordenados:
+        if ap_k not in apartados_unicos:
+            apartados_unicos.append(ap_k)
+
+    filas_salida = []
+    tot_global_roles = {col: 0 for col in cols_roles}
+    tot_global_sum = 0
+
+    for ap_k in apartados_unicos:
+        carpetas_ap = [c_k for a_k, c_k in pares_ordenados if a_k == ap_k]
+        sub_roles = {col: 0 for col in cols_roles}
+        sub_sum = 0
+        filas_ap = []
+
+        for idx_c, carp in enumerate(carpetas_ap):
+            sub_c = df_src[(df_src["APARTADO"] == ap_k) & (df_src["CARPETA"] == carp)] if not df_src.empty else pd.DataFrame()
+            conteos = sub_c["_RESP_NORM"].value_counts().to_dict() if not sub_c.empty else {}
+
+            cant_esp = int(ent_map.get(carp, 0) or 0)
+            if cant_esp > 0:
+                mask_a_c = obtener_mascara_anulados_o_rechazados(sub_c, col_pendiente) if not sub_c.empty else pd.Series(dtype=bool)
+                validos_rec = len(sub_c) - int(mask_a_c.sum())
+                c_nrec = max(0, cant_esp - validos_rec)
+            elif len(pares_ordenados) == 1 and n_norec > 0:
+                c_nrec = n_norec
+            else:
+                c_nrec = 0
+
+            if c_nrec > 0:
+                conteos["NO RECIBIDOS"] = int(conteos.get("NO RECIBIDOS", 0)) + c_nrec
+
+            fila = {
+                "APARTADO": ap_k if idx_c == 0 else "",
+                "CARPETA": carp,
+            }
+            tot_fila = 0
+            for col_r in cols_roles:
+                val_r = int(conteos.get(col_r, 0))
+                fila[col_r] = val_r
+                sub_roles[col_r] += val_r
+                tot_fila += val_r
+            fila["TOTAL"] = tot_fila
+            sub_sum += tot_fila
+            filas_ap.append(fila)
+
+        filas_salida.extend(filas_ap)
+        fila_sub = {
+            "APARTADO": ap_k,
+            "CARPETA": f"SUBTOTAL — {ap_k}",
+            **sub_roles,
+            "TOTAL": sub_sum,
+        }
+        filas_salida.append(fila_sub)
+
+        for col_r in cols_roles:
+            tot_global_roles[col_r] += sub_roles[col_r]
+        tot_global_sum += sub_sum
+
+    if len(apartados_unicos) > 1 or len(filas_salida) > 2:
+        filas_salida.append({
+            "APARTADO": "",
+            "CARPETA": "TOTAL GENERAL",
+            **tot_global_roles,
+            "TOTAL": tot_global_sum,
         })
 
     return pd.DataFrame(filas_salida)
@@ -1994,6 +2154,162 @@ def exportar_reporte_ejecutivo_pdf(
     return buf.getvalue()
 
 
+def construir_tabla_resumen_pendiente_por_carpeta(
+    df_full: pd.DataFrame,
+    col_pendiente: str = "PENDIENTE POR",
+    no_recibidos_extra: int = 0,
+    entregables_por_carpeta: dict | None = None,
+    apartados_por_carpeta: dict | None = None,
+) -> pd.DataFrame:
+    """
+    Construye un cuadro resumen de PENDIENTE POR subdividido por APARTADO y CARPETA,
+    con cada responsable como columna, más SUBTOTAL por apartado y TOTAL GENERAL.
+    """
+    ent_map = entregables_por_carpeta or {}
+    ap_map = apartados_por_carpeta or {}
+    n_norec = max(0, int(no_recibidos_extra or 0))
+
+    if (df_full is None or df_full.empty) and not ent_map and n_norec == 0:
+        return pd.DataFrame(columns=["APARTADO", "CARPETA", "TOTAL"])
+
+    df_src = pd.DataFrame()
+    col_pen_real = None
+    if df_full is not None and not df_full.empty:
+        df_src = df_full.copy()
+        col_pen_real = resolver_col_pendiente(df_src, col_pendiente)
+        if "CARPETA" not in df_src.columns:
+            df_src["CARPETA"] = "General"
+        df_src["CARPETA"] = (
+            df_src["CARPETA"]
+            .fillna("General")
+            .astype(str)
+            .str.strip()
+            .replace({"": "General", "nan": "General", "None": "General"})
+        )
+        if "APARTADO" not in df_src.columns:
+            df_src["APARTADO"] = df_src["CARPETA"].map(lambda c: ap_map.get(c, "OPERATIVA"))
+        df_src["APARTADO"] = (
+            df_src["APARTADO"]
+            .fillna("OPERATIVA")
+            .astype(str)
+            .str.strip()
+            .replace({"": "OPERATIVA", "nan": "OPERATIVA", "None": "OPERATIVA"})
+        )
+
+        if col_pen_real:
+            s_pen = (
+                df_src[col_pen_real]
+                .fillna("")
+                .astype(str)
+                .str.strip()
+                .replace({"": "Sin Asignar", "nan": "Sin Asignar", "None": "Sin Asignar"})
+            )
+            mask_anu = obtener_mascara_anulados_o_rechazados(df_src, col_pendiente)
+            s_pen = s_pen.mask(mask_anu, "ANULADO")
+            df_src["_RESP_NORM"] = s_pen
+        else:
+            df_src["_RESP_NORM"] = "Sin Asignar"
+
+    pares_ordenados = []
+    if not df_src.empty:
+        for _, r_d in df_src[["APARTADO", "CARPETA"]].drop_duplicates().iterrows():
+            par = (str(r_d["APARTADO"]).strip() or "OPERATIVA", str(r_d["CARPETA"]).strip() or "General")
+            if par not in pares_ordenados:
+                pares_ordenados.append(par)
+
+    for c_key, c_ent in ent_map.items():
+        if int(c_ent or 0) > 0:
+            ap_k = str(ap_map.get(c_key, "CIERRE DOCUMENTAL")).strip() or "CIERRE DOCUMENTAL"
+            par = (ap_k, str(c_key).strip())
+            if par not in pares_ordenados:
+                pares_ordenados.append(par)
+
+    if not pares_ordenados:
+        pares_ordenados = [("CIERRE DOCUMENTAL" if n_norec > 0 else "OPERATIVA", "General")]
+
+    roles_todos = []
+    if not df_src.empty:
+        for r_val in df_src["_RESP_NORM"].unique():
+            if r_val not in roles_todos:
+                roles_todos.append(r_val)
+
+    roles_especiales_fin = ["CERRADO", "ANULADO", "NO RECIBIDOS"]
+    roles_abiertos = sorted([r for r in roles_todos if r.upper() not in roles_especiales_fin], key=lambda x: x.upper())
+    roles_cierre = [r for r in roles_especiales_fin if any(x.upper() == r for x in roles_todos)]
+    if (n_norec > 0 or any(int(v or 0) > 0 for v in ent_map.values())) and "NO RECIBIDOS" not in roles_cierre:
+        roles_cierre.append("NO RECIBIDOS")
+
+    cols_roles = roles_abiertos + roles_cierre
+
+    apartados_unicos = []
+    for ap_k, _ in pares_ordenados:
+        if ap_k not in apartados_unicos:
+            apartados_unicos.append(ap_k)
+
+    filas_salida = []
+    tot_global_roles = {col: 0 for col in cols_roles}
+    tot_global_sum = 0
+
+    for ap_k in apartados_unicos:
+        carpetas_ap = [c_k for a_k, c_k in pares_ordenados if a_k == ap_k]
+        sub_roles = {col: 0 for col in cols_roles}
+        sub_sum = 0
+        filas_ap = []
+
+        for idx_c, carp in enumerate(carpetas_ap):
+            sub_c = df_src[(df_src["APARTADO"] == ap_k) & (df_src["CARPETA"] == carp)] if not df_src.empty else pd.DataFrame()
+            conteos = sub_c["_RESP_NORM"].value_counts().to_dict() if not sub_c.empty else {}
+
+            cant_esp = int(ent_map.get(carp, 0) or 0)
+            if cant_esp > 0:
+                mask_a_c = obtener_mascara_anulados_o_rechazados(sub_c, col_pendiente) if not sub_c.empty else pd.Series(dtype=bool)
+                validos_rec = len(sub_c) - int(mask_a_c.sum())
+                c_nrec = max(0, cant_esp - validos_rec)
+            elif len(pares_ordenados) == 1 and n_norec > 0:
+                c_nrec = n_norec
+            else:
+                c_nrec = 0
+
+            if c_nrec > 0:
+                conteos["NO RECIBIDOS"] = int(conteos.get("NO RECIBIDOS", 0)) + c_nrec
+
+            fila = {
+                "APARTADO": ap_k if idx_c == 0 else "",
+                "CARPETA": carp,
+            }
+            tot_fila = 0
+            for col_r in cols_roles:
+                val_r = int(conteos.get(col_r, 0))
+                fila[col_r] = val_r
+                sub_roles[col_r] += val_r
+                tot_fila += val_r
+            fila["TOTAL"] = tot_fila
+            sub_sum += tot_fila
+            filas_ap.append(fila)
+
+        filas_salida.extend(filas_ap)
+        filas_salida.append({
+            "APARTADO": ap_k,
+            "CARPETA": f"SUBTOTAL — {ap_k}",
+            **sub_roles,
+            "TOTAL": sub_sum,
+        })
+
+        for col_r in cols_roles:
+            tot_global_roles[col_r] += sub_roles[col_r]
+        tot_global_sum += sub_sum
+
+    if len(apartados_unicos) > 1 or len(filas_salida) > 2:
+        filas_salida.append({
+            "APARTADO": "",
+            "CARPETA": "TOTAL GENERAL",
+            **tot_global_roles,
+            "TOTAL": tot_global_sum,
+        })
+
+    return pd.DataFrame(filas_salida)
+
+
 def _render_modo_administrador():
     st.subheader("🔐 Modo Administrador — Estructura y Reportes Diarios")
 
@@ -2113,6 +2429,20 @@ def _render_vista_carpeta(
                 hide_index=True,
                 column_config=obtener_config_columnas_porcentaje(df_res_estado),
             )
+
+    with st.expander("👥 Tabla Resumen por Pendiente Por (por Apartado y Carpeta)", expanded=True):
+        df_res_pendiente = construir_tabla_resumen_pendiente_por_carpeta(
+            df_t,
+            col_pendiente=col_pendiente,
+            no_recibidos_extra=no_rec,
+            entregables_por_carpeta=ent_map_local,
+            apartados_por_carpeta=ap_map_local,
+        )
+        st.dataframe(
+            _estilo_filas_subtotales_y_estado(df_res_pendiente, None),
+            width="stretch",
+            hide_index=True,
+        )
 
     st.markdown("#### 🔍 Filtros y Detalle Documentario")
     df_c_u = normalizar_columnas_mayusculas(df_c)
@@ -2652,6 +2982,12 @@ elif modo_vista == "🗂️ Consolidado":
                     entregables_por_carpeta=ent_map_cons,
                     apartados_por_carpeta=ap_map_cons,
                 ),
+                "df_pendientes": construir_tabla_resumen_pendiente_por_carpeta(
+                    df_todos_comb,
+                    no_recibidos_extra=total_norec_cons,
+                    entregables_por_carpeta=ent_map_cons,
+                    apartados_por_carpeta=ap_map_cons,
+                ),
                 "agrupar_por": agrupar_por,
                 "meta": {
                     "fecha": fecha_export_str,
@@ -2668,6 +3004,7 @@ elif modo_vista == "🗂️ Consolidado":
         df_agrupado = res_cons["df_agrupado"]
         df_detalle = res_cons["df_detalle"]
         df_rev_cons = res_cons.get("df_revisiones", pd.DataFrame())
+        df_pen_cons = res_cons.get("df_pendientes", pd.DataFrame())
         agrup_actual = res_cons["agrupar_por"]
         meta_cons = res_cons["meta"]
 
@@ -2701,6 +3038,14 @@ elif modo_vista == "🗂️ Consolidado":
                     width="stretch",
                     hide_index=True,
                     column_config=obtener_config_columnas_porcentaje(df_rev_cons),
+                )
+
+        if not df_pen_cons.empty:
+            with st.expander("👥 Tabla Resumen por Pendiente Por (por Apartado y Carpeta)", expanded=True):
+                st.dataframe(
+                    _estilo_filas_subtotales_y_estado(df_pen_cons, None),
+                    width="stretch",
+                    hide_index=True,
                 )
 
         gc1, gc2 = st.columns(2)
@@ -2768,7 +3113,7 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v10"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v11"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -2899,6 +3244,12 @@ elif modo_vista == "🌐 Reporte Global":
             entregables_por_carpeta=ent_map_glob,
             apartados_por_carpeta=ap_map_glob,
         )
+        df_pen_glob = construir_tabla_resumen_pendiente_por_carpeta(
+            df_docs_f,
+            no_recibidos_extra=no_rec_glob,
+            entregables_por_carpeta=ent_map_glob,
+            apartados_por_carpeta=ap_map_glob,
+        )
 
         if df_glob.empty:
             st.warning("No hay registros para los filtros seleccionados.")
@@ -2958,6 +3309,14 @@ elif modo_vista == "🌐 Reporte Global":
                         width="stretch",
                         hide_index=True,
                         column_config=obtener_config_columnas_porcentaje(df_rev_glob),
+                    )
+
+            if not df_pen_glob.empty:
+                with st.expander("👥 Tabla Resumen Global por Pendiente Por (por Apartado y Carpeta)", expanded=True):
+                    st.dataframe(
+                        _estilo_filas_subtotales_y_estado(df_pen_glob, None),
+                        width="stretch",
+                        hide_index=True,
                     )
 
             df_glob_tabular = formatear_tabla_tabular(
