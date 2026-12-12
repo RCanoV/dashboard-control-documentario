@@ -25,7 +25,7 @@ MAPA_DIAS_NORM = {
 HORARIOS_PERU = [f"{h:02d}:00" for h in range(5, 23)]
 COLUMNAS_BASE = [
     "ALCANCE", "SUBPROYECTO", "TIPO_OBRA", "CONTRATO", "CARPETA",
-    "CODIGO", "DESCRIPCION", "DIAS_TRANSCURRIDOS"
+    "CODIGO", "DESCRIPCION", "DIAS_TRANSCURRIDOS", "AVANCE_FISICO"
 ]
 OPERADORES_FILTRO = [
     "igual a", "diferente de", "está en (lista)", "no está en (lista)",
@@ -42,7 +42,6 @@ HORA_REGEX = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def _validar_correos(texto_correos: str):
-    """Separa por comas o punto y coma y devuelve (lista_validos, lista_invalidos)."""
     crudos = [x.strip() for x in re.split(r"[;,]", str(texto_correos)) if x.strip()]
     validos = [c for c in crudos if EMAIL_REGEX.match(c)]
     invalidos = [c for c in crudos if not EMAIL_REGEX.match(c)]
@@ -50,7 +49,6 @@ def _validar_correos(texto_correos: str):
 
 
 def _parsear_horarios(texto_horarios: str):
-    """Convierte '10:00, 14:00' en lista validada de horas HH:MM."""
     crudos = [x.strip() for x in re.split(r"[;,]", str(texto_horarios)) if x.strip()]
     validos = [h for h in crudos if HORA_REGEX.match(h)]
     invalidos = [h for h in crudos if not HORA_REGEX.match(h)]
@@ -58,7 +56,6 @@ def _parsear_horarios(texto_horarios: str):
 
 
 def _parsear_dias(texto_dias: str):
-    """Convierte 'Lun - Vie' o 'Lunes, Martes...' en lista oficial de DIAS_SEMANA."""
     txt = str(texto_dias).strip()
     if txt.lower() in ["lun - vie", "lun-vie", "lunes a viernes"]:
         return ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"], []
@@ -150,7 +147,7 @@ def disparar_envio_github_actions(reporte_objetivo="", rama="main"):
 
 
 def _extraer_catalogo_completo(estructura_maestra):
-    """Extrae contratos, carpetas configuradas, ruta local y campos personalizados."""
+    """Extrae contratos, carpetas operativas y de cierre documental, ruta local y campos personalizados."""
     registros = []
     for alcance, subs in estructura_maestra.items():
         if not isinstance(subs, dict):
@@ -166,22 +163,31 @@ def _extraer_catalogo_completo(estructura_maestra):
                 for contrato, info in contratos.items():
                     if not isinstance(info, dict):
                         continue
-                    carpetas = info.get("carpetas_config", [])
                     ruta_local = info.get("ruta_guardado_local", "")
-                    for carp in carpetas:
-                        registros.append({
-                            "ALCANCE": alcance,
-                            "SUBPROYECTO": sub,
-                            "TIPO_OBRA": obra,
-                            "CONTRATO": contrato,
-                            "CARPETA": carp.get("nombre", ""),
-                            "URL": carp.get("url", ""),
-                            "LONGITUD_MAX": carp.get("longitud_maxima", 10),
-                            "CAMPOS_PERS": campos_pers,
-                            "CONFIG_SUB": cfg_sub,
-                            "URLS_EXCLUIDAS": info.get("urls_excluidas", []),
-                            "RUTA_LOCAL": ruta_local
-                        })
+                    for clave_lista, grupo in (("carpetas_config", "OPERATIVA"), ("carpetas_cierre", "CIERRE DOCUMENTAL")):
+                        carpetas = info.get(clave_lista, [])
+                        if not isinstance(carpetas, list):
+                            continue
+                        for carp in carpetas:
+                            if not isinstance(carp, dict):
+                                continue
+                            nom_c = carp.get("nombre", "")
+                            etiqueta_c = f"{nom_c} [CIERRE]" if grupo == "CIERRE DOCUMENTAL" else nom_c
+                            registros.append({
+                                "ALCANCE": alcance,
+                                "SUBPROYECTO": sub,
+                                "TIPO_OBRA": obra,
+                                "CONTRATO": contrato,
+                                "CARPETA": etiqueta_c,
+                                "CARPETA_REAL": nom_c,
+                                "GRUPO_CARPETA": grupo,
+                                "URL": carp.get("url", ""),
+                                "LONGITUD_MAX": carp.get("longitud_maxima", 10),
+                                "CAMPOS_PERS": campos_pers,
+                                "CONFIG_SUB": cfg_sub,
+                                "URLS_EXCLUIDAS": info.get("urls_excluidas", []),
+                                "RUTA_LOCAL": ruta_local
+                            })
     return pd.DataFrame(registros)
 
 
@@ -279,7 +285,7 @@ def mostrar_formulario_reportes(estructura_maestra):
 
             df_editado = st.data_editor(
                 df_vista_tabla,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 num_rows="fixed",
                 disabled=["Reporte"],
@@ -304,7 +310,7 @@ def mostrar_formulario_reportes(estructura_maestra):
             col_acc1, col_acc2 = st.columns([1.6, 1.6])
 
             with col_acc1:
-                if st.button("💾 Guardar Cambios de la Tabla en GitHub", type="primary", use_container_width=True):
+                if st.button("💾 Guardar Cambios de la Tabla en GitHub", type="primary", width="stretch"):
                     errores_tabla = []
                     for _, row in df_editado.iterrows():
                         nom_r = row["Reporte"]
@@ -376,7 +382,7 @@ def mostrar_formulario_reportes(estructura_maestra):
                     else "📤 Enviar Reporte (marca en la tabla)"
                 )
 
-                if st.button(etiqueta_btn_envio, use_container_width=True, disabled=(n_sel == 0)):
+                if st.button(etiqueta_btn_envio, width="stretch", disabled=(n_sel == 0)):
                     enviados_ok = []
                     enviados_err = []
                     omitidos_local = []
@@ -467,13 +473,19 @@ def mostrar_formulario_reportes(estructura_maestra):
     df_f3 = df_f3.copy()
     df_f3["ETIQUETA_CARPETA"] = df_f3["CONTRATO"] + "  ➤  " + df_f3["CARPETA"]
     carpetas_disp = df_f3["ETIQUETA_CARPETA"].tolist()
+
+    urls_previas = {c.get("url", "").strip() for c in datos_prev.get("carpetas_seleccionadas", []) if c.get("url")}
     carpetas_prev = [
-        f"{c['contrato']}  ➤  {c['carpeta']}"
-        for c in datos_prev.get("carpetas_seleccionadas", [])
-        if f"{c['contrato']}  ➤  {c['carpeta']}" in carpetas_disp
+        row["ETIQUETA_CARPETA"]
+        for _, row in df_f3.iterrows()
+        if row["URL"].strip() in urls_previas
+        or f"{row['CONTRATO']}  ➤  {row['CARPETA_REAL']}" in {
+            f"{c['contrato']}  ➤  {c['carpeta']}" for c in datos_prev.get("carpetas_seleccionadas", [])
+        }
     ]
+
     carpetas_sel = st.multiselect(
-        "Carpetas configuradas a incluir en este reporte:",
+        "Carpetas configuradas (Operativas y Cierre Documental) a incluir en este reporte:",
         carpetas_disp,
         default=carpetas_prev if carpetas_prev else carpetas_disp
     )
@@ -507,7 +519,7 @@ def mostrar_formulario_reportes(estructura_maestra):
     df_filtros_edit = st.data_editor(
         df_filtros_init[["logica", "campo", "operador", "valor"]],
         num_rows="dynamic",
-        use_container_width=True,
+        width="stretch",
         column_config={
             "logica": st.column_config.SelectboxColumn(
                 "Conector",
@@ -569,7 +581,7 @@ def mostrar_formulario_reportes(estructura_maestra):
 
     b1, b2, b3 = st.columns([2, 1.5, 1])
     with b1:
-        if st.button("💾 Guardar Reporte en GitHub", type="primary", use_container_width=True):
+        if st.button("💾 Guardar Reporte en GitHub", type="primary", width="stretch"):
             para_validos, para_invalidos = _validar_correos(para)
             cc_validos, cc_invalidos = _validar_correos(cc)
 
@@ -591,7 +603,8 @@ def mostrar_formulario_reportes(estructura_maestra):
                         "subproyecto": r["SUBPROYECTO"],
                         "tipo_obra": r["TIPO_OBRA"],
                         "contrato": r["CONTRATO"],
-                        "carpeta": r["CARPETA"],
+                        "carpeta": r["CARPETA_REAL"],
+                        "grupo_carpeta": r["GRUPO_CARPETA"],
                         "url": r["URL"],
                         "longitud_maxima": int(r["LONGITUD_MAX"]),
                         "config_sub": r["CONFIG_SUB"],
@@ -643,7 +656,7 @@ def mostrar_formulario_reportes(estructura_maestra):
 
     with b2:
         es_nube = (modo_envio == MODOS_ENVIO[0])
-        if st.button("📤 Enviar ahora", use_container_width=True, disabled=not es_nube):
+        if st.button("📤 Enviar ahora", width="stretch", disabled=not es_nube):
             nombre_limpio = nombre_reporte.strip()
             if not nombre_limpio or nombre_limpio not in config_actual:
                 st.warning("Primero haz clic en '💾 Guardar Reporte en GitHub' para poder enviarlo.")
@@ -656,7 +669,7 @@ def mostrar_formulario_reportes(estructura_maestra):
 
     with b3:
         if rep_sel != "➕ Nuevo Reporte" and rep_sel in config_actual:
-            if st.button("🗑️ Eliminar", use_container_width=True):
+            if st.button("🗑️ Eliminar", width="stretch"):
                 del config_actual[rep_sel]
                 res = guardar_config_github(config_actual, sha_actual)
                 if res.status_code in [200, 201]:
