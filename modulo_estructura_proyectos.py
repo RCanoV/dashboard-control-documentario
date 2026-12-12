@@ -19,7 +19,7 @@ def _sincronizar_estructura_en_memoria(nueva_estructura: dict):
     st.session_state["forzar_reescaneo_estructura"] = True
     st.session_state.pop("reporte_global_corte", None)
     st.session_state.pop("reporte_global_df", None)
-    st.session_state.pop("reporte_global_rev_df", None)
+    st.session_state.pop("reporte_global_docs_df", None)
     st.session_state.pop("consolidado_resultado", None)
 
 
@@ -97,14 +97,19 @@ def _normalizar_df_carpetas_editor(lista_raw: list, default_vacio: bool = True) 
     if lista_raw:
         df = pd.DataFrame(lista_raw)
     elif default_vacio:
-        df = pd.DataFrame([{"nombre": "", "url": "", "longitud_maxima": 10}])
+        df = pd.DataFrame([{"nombre": "", "url": "", "longitud_maxima": 10, "cantidad_entregables": None}])
     else:
-        df = pd.DataFrame(columns=["nombre", "url", "longitud_maxima"])
+        df = pd.DataFrame(columns=["nombre", "url", "longitud_maxima", "cantidad_entregables"])
 
-    for col_req, default_val in [("nombre", ""), ("url", ""), ("longitud_maxima", 10)]:
+    for col_req, default_val in [
+        ("nombre", ""),
+        ("url", ""),
+        ("longitud_maxima", 10),
+        ("cantidad_entregables", None),
+    ]:
         if col_req not in df.columns:
             df[col_req] = default_val
-    return df[["nombre", "url", "longitud_maxima"]]
+    return df[["nombre", "url", "longitud_maxima", "cantidad_entregables"]]
 
 
 def _extraer_lista_carpetas_de_editor(df_edit: pd.DataFrame) -> list[dict]:
@@ -113,12 +118,21 @@ def _extraer_lista_carpetas_de_editor(df_edit: pd.DataFrame) -> list[dict]:
         c_nom = str(row.get("nombre", "")).strip()
         c_url = str(row.get("url", "")).strip()
         c_len = row.get("longitud_maxima", 10)
+        c_ent = row.get("cantidad_entregables", None)
         if c_nom and c_url and c_nom.lower() != "nan" and c_url.lower() != "nan":
-            salida.append({
+            item_c = {
                 "nombre": c_nom,
                 "url": c_url,
                 "longitud_maxima": int(c_len) if pd.notna(c_len) and int(c_len) > 0 else 10,
-            })
+            }
+            if pd.notna(c_ent) and str(c_ent).strip() != "":
+                try:
+                    val_ent = int(float(str(c_ent).strip()))
+                    if val_ent > 0:
+                        item_c["cantidad_entregables"] = val_ent
+                except Exception:
+                    pass
+            salida.append(item_c)
     return salida
 
 
@@ -368,7 +382,10 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     # 4. LINKS DE CARPETAS OPERATIVAS (`carpetas_config`)
     # ====================================================================
     st.subheader("4. Links de Carpetas a Buscar (`carpetas_config`)")
-    st.caption("Agrega o edita cada carpeta operativa del contrato con su URL de Autodesk ACC y la longitud máxima de subcarpeta.")
+    st.caption(
+        "El campo **Cant. Entregables** es opcional: si ingresas un número, los documentos faltantes "
+        "frente a los encontrados se contabilizarán como **NO RECIBIDOS** (0% de avance)."
+    )
 
     df_carpetas_init = _normalizar_df_carpetas_editor(
         info_cont.get("carpetas_config", []),
@@ -387,6 +404,9 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
             "longitud_maxima": st.column_config.NumberColumn(
                 "Longitud Máx.", min_value=1, max_value=250, step=1, default=10
             ),
+            "cantidad_entregables": st.column_config.NumberColumn(
+                "Cant. Entregables (Opcional)", min_value=1, max_value=100000, step=1, default=None
+            ),
         },
         key=f"editor_carpetas_{cont_final}",
     )
@@ -398,8 +418,8 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     # ====================================================================
     st.subheader("5. CIERRE DOCUMENTAL (`carpetas_cierre`)")
     st.caption(
-        "Inserta las carpetas específicas de **Cierre Documental** (Dossier, Planos As-Built finales, Certificados, etc.) "
-        "con su título, URL de Autodesk ACC y longitud máxima de subcarpeta."
+        "Inserta las carpetas específicas de **Cierre Documental** con su título, URL de Autodesk ACC, "
+        "longitud máxima y cantidad de entregables esperada (opcional)."
     )
 
     df_cierre_init = _normalizar_df_carpetas_editor(
@@ -416,6 +436,9 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
             "url": st.column_config.TextColumn("URL de Autodesk ACC (Cierre)", width="large", required=True),
             "longitud_maxima": st.column_config.NumberColumn(
                 "Longitud Máx.", min_value=1, max_value=250, step=1, default=30
+            ),
+            "cantidad_entregables": st.column_config.NumberColumn(
+                "Cant. Entregables (Opcional)", min_value=1, max_value=100000, step=1, default=None
             ),
         },
         key=f"editor_cierre_{cont_final}",
@@ -617,6 +640,11 @@ def obtener_info_contrato(alcance: str, subproyecto: str, tipo_obra: str, contra
                     if "nombre_pestana" not in item_c and "carpeta" in item_c:
                         item_c["nombre_pestana"] = item_c["carpeta"]
                     item_c["grupo_carpeta"] = grupo
+                    try:
+                        val_ent = int(float(str(item_c.get("cantidad_entregables", 0) or 0)))
+                        item_c["cantidad_entregables"] = val_ent if val_ent > 0 else 0
+                    except Exception:
+                        item_c["cantidad_entregables"] = 0
                     carpetas_norm.append(item_c)
 
     raw_info["carpetas"] = carpetas_norm
