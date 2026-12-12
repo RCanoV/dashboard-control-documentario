@@ -417,81 +417,113 @@ def construir_resumen_avance_revisiones(
     df_full: pd.DataFrame,
     col_pendiente: str = "PENDIENTE POR",
     no_recibidos_extra: int = 0,
+    entregables_por_carpeta: dict | None = None,
 ) -> pd.DataFrame:
-    """Genera el cuadro resumen de avance físico por revisiones, incluyendo No Recibidos (0%)."""
-    columnas = ["CATEGORÍA DE REVISIÓN", "PESO UNITARIO", "DOCUMENTOS", "AVANCE PONDERADO (%)"]
-    n_norec = max(0, int(no_recibidos_extra or 0))
+    """
+    Genera el cuadro resumen de avance físico por revisiones DESGLOSADO POR CARPETA:
+    - Literal (65%), Numérica Abierta (95%), Numérica Cerrada (100%),
+      No Recibidos (0%), Base Válida, Avance Físico (%) y Excluidos (N/A).
+    """
+    columnas = [
+        "CARPETA",
+        "LITERAL (65%)",
+        "NUM. ABIERTA (95%)",
+        "NUM. CERRADA (100%)",
+        "NO RECIBIDOS (0%)",
+        "BASE VÁLIDA",
+        "AVANCE FÍSICO (%)",
+        "EXCLUIDOS (N/A)",
+    ]
+    ent_map = entregables_por_carpeta or {}
 
-    if (df_full is None or df_full.empty) and n_norec == 0:
+    if (df_full is None or df_full.empty) and not ent_map and int(no_recibidos_extra or 0) == 0:
         return pd.DataFrame(columns=columnas)
 
+    df_calc = pd.DataFrame()
     if df_full is not None and not df_full.empty:
         df_calc = enriquecer_df_avance_y_dias(df_full, col_pendiente)
-        av_serie = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce")
-        n_excluidos = int(av_serie.isna().sum())
-        av_validos = av_serie.dropna()
-    else:
-        n_excluidos = 0
-        av_validos = pd.Series(dtype=float)
+        if "CARPETA" not in df_calc.columns:
+            df_calc["CARPETA"] = "General"
+        df_calc["CARPETA"] = (
+            df_calc["CARPETA"]
+            .fillna("General")
+            .astype(str)
+            .str.strip()
+            .replace({"": "General", "nan": "General", "None": "General"})
+        )
 
-    cnt_literal = int((av_validos == 65.0).sum())
-    cnt_num_abierto = int((av_validos == 95.0).sum())
-    cnt_num_cerrado = int((av_validos == 100.0).sum())
-    cnt_sin_rev = int((av_validos == 0.0).sum())
+    carpetas_ordenadas = []
+    if not df_calc.empty:
+        for c in df_calc["CARPETA"].unique():
+            if c not in carpetas_ordenadas:
+                carpetas_ordenadas.append(c)
+    for c in ent_map.keys():
+        if c not in carpetas_ordenadas:
+            carpetas_ordenadas.append(c)
 
-    total_validos = len(av_validos) + n_norec
-    suma_pesos = float(av_validos.sum())
-    avance_fisico_global = round(suma_pesos / total_validos, 1) if total_validos > 0 else 0.0
+    if not carpetas_ordenadas:
+        carpetas_ordenadas = ["General"]
 
-    def _aporte(cnt: int, peso: float) -> float:
-        return round((cnt * peso) / total_validos, 1) if total_validos > 0 else 0.0
+    filas = []
+    tot_lit = tot_na = tot_nc = tot_nrec = tot_base = tot_excl = 0
+    suma_pesos_global = 0.0
 
-    filas = [
-        {
-            "CATEGORÍA DE REVISIÓN": "Revisión Literal (A, B, C...)",
-            "PESO UNITARIO": "65.0%",
-            "DOCUMENTOS": cnt_literal,
-            "AVANCE PONDERADO (%)": _aporte(cnt_literal, 65.0),
-        },
-        {
-            "CATEGORÍA DE REVISIÓN": "Revisión Numérica Abierta (0, 1, 2...)",
-            "PESO UNITARIO": "95.0%",
-            "DOCUMENTOS": cnt_num_abierto,
-            "AVANCE PONDERADO (%)": _aporte(cnt_num_abierto, 95.0),
-        },
-        {
-            "CATEGORÍA DE REVISIÓN": "Revisión Numérica Cerrada (0, 1, 2... - CERRADO)",
-            "PESO UNITARIO": "100.0%",
-            "DOCUMENTOS": cnt_num_cerrado,
-            "AVANCE PONDERADO (%)": _aporte(cnt_num_cerrado, 100.0),
-        },
-    ]
-    if cnt_sin_rev > 0:
+    for carp in carpetas_ordenadas:
+        sub = df_calc[df_calc["CARPETA"] == carp] if not df_calc.empty else pd.DataFrame()
+        if not sub.empty:
+            av_s = pd.to_numeric(sub["AVANCE_FISICO"], errors="coerce")
+            n_excl = int(av_s.isna().sum())
+            av_val = av_s.dropna()
+        else:
+            n_excl = 0
+            av_val = pd.Series(dtype=float)
+
+        c_lit = int((av_val == 65.0).sum())
+        c_na = int((av_val == 95.0).sum())
+        c_nc = int((av_val == 100.0).sum())
+
+        cant_esp = int(ent_map.get(carp, 0) or 0)
+        if cant_esp > 0:
+            c_nrec = max(0, cant_esp - len(av_val))
+        elif len(carpetas_ordenadas) == 1 and int(no_recibidos_extra or 0) > 0:
+            c_nrec = int(no_recibidos_extra)
+        else:
+            c_nrec = 0
+
+        base_c = len(av_val) + c_nrec
+        suma_c = float(av_val.sum())
+        av_c = round(suma_c / base_c, 1) if base_c > 0 else 0.0
+
         filas.append({
-            "CATEGORÍA DE REVISIÓN": "Sin Revisión Definida",
-            "PESO UNITARIO": "0.0%",
-            "DOCUMENTOS": cnt_sin_rev,
-            "AVANCE PONDERADO (%)": 0.0,
-        })
-    if n_norec > 0:
-        filas.append({
-            "CATEGORÍA DE REVISIÓN": "No Recibidos (Faltantes vs. Entregables)",
-            "PESO UNITARIO": "0.0%",
-            "DOCUMENTOS": n_norec,
-            "AVANCE PONDERADO (%)": 0.0,
+            "CARPETA": carp,
+            "LITERAL (65%)": c_lit,
+            "NUM. ABIERTA (95%)": c_na,
+            "NUM. CERRADA (100%)": c_nc,
+            "NO RECIBIDOS (0%)": c_nrec,
+            "BASE VÁLIDA": base_c,
+            "AVANCE FÍSICO (%)": av_c,
+            "EXCLUIDOS (N/A)": n_excl,
         })
 
-    filas.append({
-        "CATEGORÍA DE REVISIÓN": "TOTAL BASE CÁLCULO (VÁLIDOS)",
-        "PESO UNITARIO": "—",
-        "DOCUMENTOS": total_validos,
-        "AVANCE PONDERADO (%)": avance_fisico_global,
-    })
-    filas.append({
-        "CATEGORÍA DE REVISIÓN": "Excluidos del Avance (Anulados / Rechazados)",
-        "PESO UNITARIO": "N/A",
-        "DOCUMENTOS": n_excluidos,
-        "AVANCE PONDERADO (%)": np.nan,
-    })
+        tot_lit += c_lit
+        tot_na += c_na
+        tot_nc += c_nc
+        tot_nrec += c_nrec
+        tot_base += base_c
+        tot_excl += n_excl
+        suma_pesos_global += suma_c
+
+    if len(filas) > 1:
+        av_global = round(suma_pesos_global / tot_base, 1) if tot_base > 0 else 0.0
+        filas.append({
+            "CARPETA": "TOTAL GENERAL",
+            "LITERAL (65%)": tot_lit,
+            "NUM. ABIERTA (95%)": tot_na,
+            "NUM. CERRADA (100%)": tot_nc,
+            "NO RECIBIDOS (0%)": tot_nrec,
+            "BASE VÁLIDA": tot_base,
+            "AVANCE FÍSICO (%)": av_global,
+            "EXCLUIDOS (N/A)": tot_excl,
+        })
 
     return pd.DataFrame(filas)
