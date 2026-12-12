@@ -413,26 +413,35 @@ def enriquecer_df_avance_y_dias(df: pd.DataFrame, col_pendiente: str = "PENDIENT
     return out
 
 
-def construir_resumen_avance_revisiones(df_full: pd.DataFrame, col_pendiente: str = "PENDIENTE POR") -> pd.DataFrame:
-    """Genera el cuadro resumen de avance físico por revisiones."""
+def construir_resumen_avance_revisiones(
+    df_full: pd.DataFrame,
+    col_pendiente: str = "PENDIENTE POR",
+    no_recibidos_extra: int = 0,
+) -> pd.DataFrame:
+    """Genera el cuadro resumen de avance físico por revisiones, incluyendo No Recibidos (0%)."""
     columnas = ["CATEGORÍA DE REVISIÓN", "PESO UNITARIO", "DOCUMENTOS", "AVANCE PONDERADO (%)"]
-    if df_full is None or df_full.empty:
+    n_norec = max(0, int(no_recibidos_extra or 0))
+
+    if (df_full is None or df_full.empty) and n_norec == 0:
         return pd.DataFrame(columns=columnas)
 
-    df_calc = enriquecer_df_avance_y_dias(df_full, col_pendiente)
-    av_serie = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce")
-
-    n_excluidos = int(av_serie.isna().sum())
-    df_validos = df_calc[av_serie.notna()].copy()
-    av_validos = av_serie.dropna()
-    total_validos = len(df_validos)
+    if df_full is not None and not df_full.empty:
+        df_calc = enriquecer_df_avance_y_dias(df_full, col_pendiente)
+        av_serie = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce")
+        n_excluidos = int(av_serie.isna().sum())
+        av_validos = av_serie.dropna()
+    else:
+        n_excluidos = 0
+        av_validos = pd.Series(dtype=float)
 
     cnt_literal = int((av_validos == 65.0).sum())
     cnt_num_abierto = int((av_validos == 95.0).sum())
     cnt_num_cerrado = int((av_validos == 100.0).sum())
     cnt_sin_rev = int((av_validos == 0.0).sum())
 
-    avance_fisico_global = round(float(av_validos.mean()), 1) if total_validos > 0 else 0.0
+    total_validos = len(av_validos) + n_norec
+    suma_pesos = float(av_validos.sum())
+    avance_fisico_global = round(suma_pesos / total_validos, 1) if total_validos > 0 else 0.0
 
     def _aporte(cnt: int, peso: float) -> float:
         return round((cnt * peso) / total_validos, 1) if total_validos > 0 else 0.0
@@ -462,6 +471,13 @@ def construir_resumen_avance_revisiones(df_full: pd.DataFrame, col_pendiente: st
             "CATEGORÍA DE REVISIÓN": "Sin Revisión Definida",
             "PESO UNITARIO": "0.0%",
             "DOCUMENTOS": cnt_sin_rev,
+            "AVANCE PONDERADO (%)": 0.0,
+        })
+    if n_norec > 0:
+        filas.append({
+            "CATEGORÍA DE REVISIÓN": "No Recibidos (Faltantes vs. Entregables)",
+            "PESO UNITARIO": "0.0%",
+            "DOCUMENTOS": n_norec,
             "AVANCE PONDERADO (%)": 0.0,
         })
 
