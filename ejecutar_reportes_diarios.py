@@ -100,8 +100,17 @@ def _parsear_longitud_segura(valor, defecto: int = 10) -> int:
         return defecto
 
 
+def _parsear_entregables_seguro(valor) -> int:
+    if valor is None or isinstance(valor, bool):
+        return 0
+    try:
+        num = int(float(str(valor).strip()))
+        return num if num > 0 else 0
+    except (ValueError, TypeError):
+        return 0
+
+
 def _cargar_mapa_estructura_local(ruta_json: str = "estructura_proyectos.json") -> dict:
-    """Lee estructura_proyectos.json (operativas y cierre documental) y devuelve mapa por URL."""
     mapa_por_url = {}
     if not os.path.exists(ruta_json):
         return mapa_por_url
@@ -148,6 +157,7 @@ def _cargar_mapa_estructura_local(ruta_json: str = "estructura_proyectos.json") 
                                     "carpeta": nom,
                                     "grupo_carpeta": grupo,
                                     "longitud_maxima": _parsear_longitud_segura(c.get("longitud_maxima"), 10),
+                                    "cantidad_entregables": _parsear_entregables_seguro(c.get("cantidad_entregables")),
                                     "config_sub": cfg_sub,
                                     "urls_excluidas": info.get("urls_excluidas", []),
                                     "ruta_guardado_local": info.get("ruta_guardado_local", ""),
@@ -156,7 +166,6 @@ def _cargar_mapa_estructura_local(ruta_json: str = "estructura_proyectos.json") 
 
 
 def _cargar_estado_longitudes_github() -> tuple[dict, str | None]:
-    """Lee estado_longitudes_acc.json desde GitHub para persistir cambios de longitud entre ejecuciones."""
     repo = os.getenv("GITHUB_REPOSITORY", "rcanov/dashboard-control-documentario")
     token = os.getenv("GITHUB_TOKEN", "").strip()
     if token:
@@ -281,6 +290,7 @@ def construir_resumen_ejecutivo(hojas_info: list):
     total_global = 0
     cerrados_global = 0
     anulados_global = 0
+    norec_global = 0
     dfs_todos = []
 
     for info in hojas_info:
@@ -288,13 +298,19 @@ def construir_resumen_ejecutivo(hojas_info: list):
         dfs_todos.append(df_full)
         col_pen = resolver_col_pendiente(df_full, info["col_pendiente"])
         meta = info["metadatos"]
+        cant_esp = _parsear_entregables_seguro(info.get("cantidad_entregables", 0))
 
-        total_carp = len(df_full)
+        encontrados_carp = len(df_full)
         mask_excl = obtener_mascara_anulados_o_rechazados(df_full, info["col_pendiente"])
-        mask_cerr = obtener_mascara_cerrados(df_full, info["col_pendiente"]) | mask_excl
+        mask_cerr_puros = obtener_mascara_cerrados(df_full, info["col_pendiente"]) & (~mask_excl)
 
         anulados_carp = int(mask_excl.sum())
-        cerrados_carp = int(mask_cerr.sum())
+        cerrados_carp = int(mask_cerr_puros.sum())
+        pendientes_carp = max(0, encontrados_carp - cerrados_carp - anulados_carp)
+
+        validos_recibidos = cerrados_carp + pendientes_carp
+        norec_carp = max(0, cant_esp - validos_recibidos) if cant_esp > 0 else 0
+        total_carp = cerrados_carp + anulados_carp + pendientes_carp + norec_carp
 
         fila = {
             "Contrato": meta["contrato"],
@@ -304,11 +320,11 @@ def construir_resumen_ejecutivo(hojas_info: list):
         }
 
         if col_pen:
-            estados_abiertos = df_full.loc[~mask_cerr, col_pen].astype(str).str.strip().str.upper()
+            estados_abiertos = df_full.loc[~(mask_cerr_puros | mask_excl), col_pen].astype(str).str.strip().str.upper()
             for rol in roles_detectados:
                 fila[rol.title()] = int((estados_abiertos == rol).sum())
 
-            df_abiertos = df_full[~mask_cerr].copy()
+            df_abiertos = df_full[~(mask_cerr_puros | mask_excl)].copy()
             if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
                 df_abiertos["DIAS_NUM"] = pd.to_numeric(df_abiertos["DIAS"], errors="coerce").fillna(0)
                 if df_abiertos["DIAS_NUM"].max() > 0:
@@ -326,93 +342,190 @@ def construir_resumen_ejecutivo(hojas_info: list):
                 fila[rol.title()] = 0
             fila["Mayor Retraso"] = "N/A"
 
-        av_validos = pd.to_numeric(df_full.get("AVANCE_FISICO", pd.Series(dtype=float)), errors="coerce").dropna()
-        av_fisico_carp = round(float(av_validos.mean()), 1) if len(av_validos) > 0 else 0.0
+        base_valida_carp = total_carp - anulados_carp
+        av_doc_carp = round((cerrados_carp / base_valida_carp * 100), 1) if base_valida_carp > 0 else 0.0
 
+        av_validos = pd.to_numeric(df_full.get("AVANCE_FISICO", pd.Series(dtype=float)), errors="coerce").dropna()
+        denom_fis_carp = len(av_validos) + norec_carp
+        av_fisico_carp = round(float(av_validos.sum()) / denom_fis_carp, 1) if denom_fis_carp > 0 else 0.0
+
+        fila["No Recibidos"] = norec_carp
         fila["Total"] = total_carp
+        fila["Avance Doc. (%)"] = f"{av_doc_carp:.1f}%"
         fila["Avance Físico (%)"] = f"{av_fisico_carp:.1f}%"
 
         total_global += total_carp
         cerrados_global += cerrados_carp
         anulados_global += anulados_carp
+        norec_global += norec_carp
         filas_resumen.append(fila)
 
     roles_cols = [r.title() for r in roles_detectados]
-    orden_res = ["Contrato", "Carpeta", "Cerrados", "Anulados"] + roles_cols + ["Total", "Avance Físico (%)", "Mayor Retraso"]
+    orden_res = (
+        ["Contrato", "Carpeta", "Cerrados", "Anulados"]
+        + roles_cols
+        + ["No Recibidos", "Total", "Avance Doc. (%)", "Avance Físico (%)", "Mayor Retraso"]
+    )
     df_resumen = pd.DataFrame(filas_resumen)[orden_res]
 
-    pendientes_global = total_global - cerrados_global
+    pendientes_global = max(0, total_global - cerrados_global - anulados_global - norec_global)
+    base_valida_global = total_global - anulados_global
+    avance_doc_global = round((cerrados_global / base_valida_global * 100), 1) if base_valida_global > 0 else 0.0
+
     df_concat_global = pd.concat(dfs_todos, ignore_index=True) if dfs_todos else pd.DataFrame()
     av_glob_serie = pd.to_numeric(df_concat_global.get("AVANCE_FISICO", pd.Series(dtype=float)), errors="coerce").dropna()
-    avance_global = round(float(av_glob_serie.mean()), 1) if len(av_glob_serie) > 0 else 0.0
-    df_resumen_revisiones = construir_resumen_avance_revisiones(df_concat_global)
+    denom_fis_global = len(av_glob_serie) + norec_global
+    avance_fisico_global = round(float(av_glob_serie.sum()) / denom_fis_global, 1) if denom_fis_global > 0 else 0.0
+    df_resumen_revisiones = construir_resumen_avance_revisiones(df_concat_global, no_recibidos_extra=norec_global)
 
     kpis = {
         "total": total_global,
         "cerrados": cerrados_global,
         "anulados": anulados_global,
         "pendientes": pendientes_global,
-        "avance": f"{avance_global:.1f}%",
+        "no_recibidos": norec_global,
+        "avance_doc": f"{avance_doc_global:.1f}%",
+        "avance": f"{avance_fisico_global:.1f}%",
     }
     return df_resumen, roles_cols, kpis, df_resumen_revisiones
 
 
 def construir_resumen_por_estado(hojas_info: list) -> pd.DataFrame:
     estados_set = set()
+    tiene_norec = False
     for info in hojas_info:
         df_full = info["df_full"]
+        cant_esp = _parsear_entregables_seguro(info.get("cantidad_entregables", 0))
+        if cant_esp > 0:
+            tiene_norec = True
         if "ESTADO" in df_full.columns:
             s = df_full["ESTADO"].fillna("").astype(str).str.strip().str.upper()
             s = s.replace({"": "SIN ESTADO", "NAN": "SIN ESTADO", "NONE": "SIN ESTADO", "NULL": "SIN ESTADO"})
             estados_set.update(s.unique())
+
+    if tiene_norec:
+        estados_set.add("NO RECIBIDOS")
 
     estados_ord = sorted(estados_set)
     filas = []
     for info in hojas_info:
         df_full = info["df_full"]
         meta = info["metadatos"]
+        cant_esp = _parsear_entregables_seguro(info.get("cantidad_entregables", 0))
+        mask_excl = obtener_mascara_anulados_o_rechazados(df_full, info["col_pendiente"])
+        validos_rec = len(df_full) - int(mask_excl.sum())
+        norec_c = max(0, cant_esp - validos_rec) if cant_esp > 0 else 0
+
         fila = {"Contrato": meta["contrato"], "Carpeta": meta["carpeta"]}
         if "ESTADO" in df_full.columns:
             s = df_full["ESTADO"].fillna("").astype(str).str.strip().str.upper()
             s = s.replace({"": "SIN ESTADO", "NAN": "SIN ESTADO", "NONE": "SIN ESTADO", "NULL": "SIN ESTADO"})
             conteos = s.value_counts().to_dict()
-            for est in estados_ord:
-                fila[est.title()] = int(conteos.get(est, 0))
         else:
-            for est in estados_ord:
-                fila[est.title()] = 0
-        fila["Total"] = int(len(df_full))
+            conteos = {}
+        if norec_c > 0:
+            conteos["NO RECIBIDOS"] = int(conteos.get("NO RECIBIDOS", 0)) + norec_c
+
+        for est in estados_ord:
+            fila[est.title()] = int(conteos.get(est, 0))
+        fila["Total"] = int(len(df_full) + norec_c)
         filas.append(fila)
 
     return pd.DataFrame(filas)
 
 
-def generar_grafico_resumen(df_resumen: pd.DataFrame, roles_cols: list, ruta_img: str):
+def generar_grafico_resumen(
+    df_resumen: pd.DataFrame,
+    roles_cols: list,
+    ruta_img: str,
+    df_resumen_revisiones: pd.DataFrame = None,
+):
     if df_resumen.empty:
         return None
+
+    tiene_rev = df_resumen_revisiones is not None and not df_resumen_revisiones.empty
+    if tiene_rev:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 3.8), gridspec_kw={"width_ratios": [1.3, 1.0]})
+    else:
+        fig, ax1 = plt.subplots(figsize=(9, 3.4))
+        ax2 = None
 
     etiquetas = [
         f"{row['Contrato'][:14]} - {row['Carpeta']}" if len(df_resumen["Contrato"].unique()) > 1 else str(row["Carpeta"])
         for _, row in df_resumen.iterrows()
     ]
-    columnas_graf = ["Cerrados"] + roles_cols
-    colores_paleta = ["#28a745", "#ffc107", "#dc3545", "#007bff", "#6f42c1", "#17a2b8", "#fd7e14"]
+    columnas_graf = ["Cerrados", "Anulados"] + roles_cols + ["No Recibidos"]
+    colores_paleta = ["#28a745", "#6c757d", "#ffc107", "#dc3545", "#007bff", "#6f42c1", "#17a2b8", "#94a3b8"]
 
-    fig, ax = plt.subplots(figsize=(9, 3.2))
     x = np.arange(len(etiquetas))
     acumulado = np.zeros(len(etiquetas))
 
     for i, col in enumerate(columnas_graf):
+        if col not in df_resumen.columns:
+            continue
         valores = pd.to_numeric(df_resumen[col], errors="coerce").fillna(0).values
-        ax.bar(x, valores, bottom=acumulado, label=col, color=colores_paleta[i % len(colores_paleta)], width=0.55)
+        if valores.sum() == 0 and col == "No Recibidos":
+            continue
+        ax1.bar(x, valores, bottom=acumulado, label=col, color=colores_paleta[i % len(colores_paleta)], width=0.55)
         acumulado += valores
 
-    ax.set_title("Estado Documentario por Carpeta y Responsable", fontsize=11, fontweight="bold", color="#1A365D")
-    ax.set_xticks(x)
-    ax.set_xticklabels(etiquetas, rotation=18, ha="right", fontsize=8)
-    ax.set_ylabel("Cantidad de Documentos", fontsize=8)
-    ax.grid(axis="y", linestyle="--", alpha=0.4)
-    ax.legend(fontsize=8, bbox_to_anchor=(1.01, 1), loc="upper left")
+    ax1.set_title("Estado Documentario por Carpeta y Responsable", fontsize=10, fontweight="bold", color="#1A365D")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(etiquetas, rotation=18, ha="right", fontsize=8)
+    ax1.set_ylabel("Cantidad de Documentos", fontsize=8)
+    ax1.grid(axis="y", linestyle="--", alpha=0.4)
+    ax1.legend(fontsize=7.5, loc="upper right")
+
+    if ax2 is not None:
+        df_rev_plot = df_resumen_revisiones[
+            ~df_resumen_revisiones["CATEGORÍA DE REVISIÓN"].str.startswith("TOTAL BASE", na=False)
+        ].copy()
+
+        mapa_etiquetas_rev = {
+            "Revisión Literal (A, B, C...)": "Literal\n(65%)",
+            "Revisión Numérica Abierta (0, 1, 2...)": "Num. Abierta\n(95%)",
+            "Revisión Numérica Cerrada (0, 1, 2... - CERRADO)": "Num. Cerrada\n(100%)",
+            "Sin Revisión Definida": "Sin Rev.\n(0%)",
+            "No Recibidos (Faltantes vs. Entregables)": "No Recib.\n(0%)",
+            "Excluidos del Avance (Anulados / Rechazados)": "Excluidos\n(N/A)",
+        }
+        mapa_colores_rev = {
+            "Literal\n(65%)": "#f59e0b",
+            "Num. Abierta\n(95%)": "#3b82f6",
+            "Num. Cerrada\n(100%)": "#10b981",
+            "Sin Rev.\n(0%)": "#9ca3af",
+            "No Recib.\n(0%)": "#94a3b8",
+            "Excluidos\n(N/A)": "#6b7280",
+        }
+
+        etiquetas_rev = [mapa_etiquetas_rev.get(c, str(c)) for c in df_rev_plot["CATEGORÍA DE REVISIÓN"]]
+        docs_rev = pd.to_numeric(df_rev_plot["DOCUMENTOS"], errors="coerce").fillna(0).values
+        avances_rev = df_rev_plot["AVANCE PONDERADO (%)"].values
+        colores_rev = [mapa_colores_rev.get(e, "#64748b") for e in etiquetas_rev]
+
+        x2 = np.arange(len(etiquetas_rev))
+        barras = ax2.bar(x2, docs_rev, color=colores_rev, width=0.52)
+        ax2.set_title("Avance Físico por Revisiones", fontsize=10, fontweight="bold", color="#1A365D")
+        ax2.set_xticks(x2)
+        ax2.set_xticklabels(etiquetas_rev, fontsize=7.5)
+        ax2.set_ylabel("Documentos", fontsize=8)
+        ax2.grid(axis="y", linestyle="--", alpha=0.4)
+        max_y = max(docs_rev) if len(docs_rev) > 0 else 1
+        ax2.set_ylim(0, max(1, max_y * 1.25))
+
+        for bar, doc_cnt, av_val in zip(barras, docs_rev, avances_rev):
+            lbl = f"{int(doc_cnt)}\n(N/A)" if pd.isna(av_val) else f"{int(doc_cnt)}\n({float(av_val):.1f}%)"
+            ax2.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                bar.get_height() + max(0.2, max_y * 0.03),
+                lbl,
+                ha="center",
+                va="bottom",
+                fontsize=7.2,
+                fontweight="bold",
+                color="#1A202C",
+            )
+
     plt.tight_layout()
     plt.savefig(ruta_img, format="png", dpi=180, bbox_inches="tight")
     plt.close(fig)
@@ -425,6 +538,8 @@ def obtener_colores_estado(estado):
         return "#d4edda", "#155724"
     elif "ANULAD" in estado or "RECHAZAD" in estado:
         return "#e2e3e5", "#383d41"
+    elif "NO RECIBID" in estado:
+        return "#f1f5f9", "#475569"
     elif "CONTRATISTA" in estado or "EMPRESA" in estado:
         return "#fff3cd", "#856404"
     elif estado == "SUPERVISION":
@@ -465,7 +580,7 @@ def exportar_hojas_a_excel(
         img_logo = ExcelImage(ruta_logo)
         img_logo.height = 40
         img_logo.width = 120
-        ws_res.add_image(img_logo, "G1")
+        ws_res.add_image(img_logo, "K1")
 
     ws_res["A1"] = f"Resumen Ejecutivo - {nombre_rep}"
     ws_res["A1"].font = Font(size=14, bold=True, color="1A365D")
@@ -473,16 +588,19 @@ def exportar_hojas_a_excel(
     ws_res["A2"].font = Font(size=10, italic=True, color="4A5568")
 
     tarjetas = [
-        ("A", "TOTAL DOCUMENTOS", kpis["total"], "E2E8F0", "1A365D"),
-        ("C", "CERRADOS (INC. ANUL.)", kpis["cerrados"], "D4EDDA", "155724"),
-        ("E", "PENDIENTES", kpis["pendientes"], "FFF3CD", "856404"),
-        ("G", "AVANCE FÍSICO", kpis["avance"], "CCE5FF", "004085"),
+        ("A", "TOTAL", kpis["total"], "E2E8F0", "1A365D"),
+        ("C", "CERRADOS", kpis["cerrados"], "D4EDDA", "155724"),
+        ("E", "ANULADOS", kpis["anulados"], "E2E3E5", "383D41"),
+        ("G", "PENDIENTES", kpis["pendientes"], "FFF3CD", "856404"),
+        ("I", "NO RECIBIDOS", kpis["no_recibidos"], "F1F5F9", "475569"),
+        ("K", "AVANCE DOC.", kpis["avance_doc"], "EBF8FF", "2B6CB0"),
+        ("M", "AVANCE FÍSICO", kpis["avance"], "CCE5FF", "004085"),
     ]
     for col_l, titulo_kpi, valor_kpi, bg_hex, fg_hex in tarjetas:
         c_tit, c_val = ws_res[f"{col_l}4"], ws_res[f"{col_l}5"]
         c_tit.value, c_val.value = titulo_kpi, valor_kpi
-        c_tit.font = Font(size=9, bold=True, color=fg_hex)
-        c_val.font = Font(size=14, bold=True, color=fg_hex)
+        c_tit.font = Font(size=8.5, bold=True, color=fg_hex)
+        c_val.font = Font(size=12, bold=True, color=fg_hex)
         c_tit.fill = PatternFill(start_color=bg_hex, end_color=bg_hex, fill_type="solid")
         c_val.fill = PatternFill(start_color=bg_hex, end_color=bg_hex, fill_type="solid")
         c_tit.alignment = Alignment(horizontal="center")
@@ -541,8 +659,8 @@ def exportar_hojas_a_excel(
 
     if ruta_grafico and os.path.exists(ruta_grafico):
         img_graf = ExcelImage(ruta_grafico)
-        img_graf.width = 680
-        img_graf.height = 250
+        img_graf.width = 760
+        img_graf.height = 240
         ws_res.add_image(img_graf, f"A{fila_cursor}")
         fila_pie_res = fila_cursor + 15
     else:
@@ -632,9 +750,9 @@ def exportar_hojas_a_pdf(
     elements = []
     styles = getSampleStyleSheet()
 
-    cell_style = ParagraphStyle(name="CellText", parent=styles["Normal"], fontSize=7, leading=9)
-    header_style = ParagraphStyle(name="HeaderCellText", parent=styles["Normal"], fontSize=7, leading=9, textColor=colors.whitesmoke, fontName="Helvetica-Bold")
-    kpi_style = ParagraphStyle(name="KPIText", parent=styles["Normal"], fontSize=9, leading=12, alignment=1)
+    cell_style = ParagraphStyle(name="CellText", parent=styles["Normal"], fontSize=6.8, leading=8.5)
+    header_style = ParagraphStyle(name="HeaderCellText", parent=styles["Normal"], fontSize=6.8, leading=8.5, textColor=colors.whitesmoke, fontName="Helvetica-Bold")
+    kpi_style = ParagraphStyle(name="KPIText", parent=styles["Normal"], fontSize=8, leading=10.5, alignment=1)
 
     logo_p1 = RLImage(ruta_logo, width=100, height=30, kind="proportional") if os.path.exists(ruta_logo) else Paragraph("", styles["Normal"])
     meta_p1 = (
@@ -648,24 +766,30 @@ def exportar_hojas_a_pdf(
     elements.append(Spacer(1, 10))
 
     kpi_data = [[
-        Paragraph(f"<b>TOTAL DOCUMENTOS</b><br/><font size=13>{kpis['total']}</font>", kpi_style),
-        Paragraph(f"<b>CERRADOS (INC. ANUL.)</b><br/><font size=13 color='#155724'>{kpis['cerrados']}</font>", kpi_style),
-        Paragraph(f"<b>PENDIENTES</b><br/><font size=13 color='#856404'>{kpis['pendientes']}</font>", kpi_style),
-        Paragraph(f"<b>AVANCE FÍSICO</b><br/><font size=13 color='#004085'>{kpis['avance']}</font>", kpi_style),
+        Paragraph(f"<b>TOTAL</b><br/><font size=11>{kpis['total']}</font>", kpi_style),
+        Paragraph(f"<b>CERRADOS</b><br/><font size=11 color='#155724'>{kpis['cerrados']}</font>", kpi_style),
+        Paragraph(f"<b>ANULADOS</b><br/><font size=11 color='#383D41'>{kpis['anulados']}</font>", kpi_style),
+        Paragraph(f"<b>PENDIENTES</b><br/><font size=11 color='#856404'>{kpis['pendientes']}</font>", kpi_style),
+        Paragraph(f"<b>NO RECIB.</b><br/><font size=11 color='#475569'>{kpis['no_recibidos']}</font>", kpi_style),
+        Paragraph(f"<b>AV. DOC.</b><br/><font size=11 color='#2B6CB0'>{kpis['avance_doc']}</font>", kpi_style),
+        Paragraph(f"<b>AV. FÍSICO</b><br/><font size=11 color='#004085'>{kpis['avance']}</font>", kpi_style),
     ]]
-    tabla_kpi = Table(kpi_data, colWidths=[ancho_util / 4] * 4)
+    tabla_kpi = Table(kpi_data, colWidths=[ancho_util / 7] * 7)
     tabla_kpi.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#E2E8F0")),
         ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#D4EDDA")),
-        ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#FFF3CD")),
-        ("BACKGROUND", (3, 0), (3, 0), colors.HexColor("#CCE5FF")),
+        ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#E2E3E5")),
+        ("BACKGROUND", (3, 0), (3, 0), colors.HexColor("#FFF3CD")),
+        ("BACKGROUND", (4, 0), (4, 0), colors.HexColor("#F1F5F9")),
+        ("BACKGROUND", (5, 0), (5, 0), colors.HexColor("#EBF8FF")),
+        ("BACKGROUND", (6, 0), (6, 0), colors.HexColor("#CCE5FF")),
         ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
         ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.white),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     elements.append(tabla_kpi)
-    elements.append(Spacer(1, 12))
+    elements.append(Spacer(1, 10))
 
     enc_res = [Paragraph(str(c), header_style) for c in df_resumen.columns]
     mat_res = [enc_res]
@@ -676,13 +800,13 @@ def exportar_hojas_a_pdf(
     for c in df_resumen.columns:
         cu = str(c).upper()
         if cu == "CONTRATO":
-            anchos_res.append(0.18 * ancho_util)
+            anchos_res.append(0.16 * ancho_util)
         elif cu == "CARPETA":
-            anchos_res.append(0.13 * ancho_util)
+            anchos_res.append(0.11 * ancho_util)
         elif cu == "MAYOR RETRASO":
-            anchos_res.append(0.26 * ancho_util)
+            anchos_res.append(0.22 * ancho_util)
         else:
-            anchos_res.append(0.08 * ancho_util)
+            anchos_res.append(0.07 * ancho_util)
     norm_r = ancho_util / max(1e-6, sum(anchos_res))
     anchos_res = [w * norm_r for w in anchos_res]
 
@@ -737,7 +861,7 @@ def exportar_hojas_a_pdf(
         elements.append(Spacer(1, 10))
 
     if ruta_grafico and os.path.exists(ruta_grafico):
-        elements.append(RLImage(ruta_grafico, width=540, height=195, kind="proportional"))
+        elements.append(RLImage(ruta_grafico, width=640, height=195, kind="proportional"))
 
     for info in hojas_info:
         elements.append(PageBreak())
@@ -985,23 +1109,35 @@ def enviar_correo(
         <h3 style="color: #1A365D; border-bottom: 2px solid #1A365D; padding-bottom: 4px;">
             Resumen Ejecutivo - {variables['nombre_reporte']} ({variables['fecha']})
         </h3>
-        <table cellpadding="10" cellspacing="6" style="width: 100%; border-collapse: separate; margin-bottom: 14px; text-align: center;">
+        <table cellpadding="6" cellspacing="4" style="width: 100%; border-collapse: separate; margin-bottom: 14px; text-align: center;">
             <tr>
-                <td style="background-color: #E2E8F0; color: #1A365D; border-radius: 6px; width: 25%;">
-                    <div style="font-size: 10px; font-weight: bold;">TOTAL DOCUMENTOS</div>
-                    <div style="font-size: 20px; font-weight: bold;">{kpis['total']}</div>
+                <td style="background-color: #E2E8F0; color: #1A365D; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">TOTAL</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['total']}</div>
                 </td>
-                <td style="background-color: #D4EDDA; color: #155724; border-radius: 6px; width: 25%;">
-                    <div style="font-size: 10px; font-weight: bold;">CERRADOS (INC. ANUL.)</div>
-                    <div style="font-size: 20px; font-weight: bold;">{kpis['cerrados']}</div>
+                <td style="background-color: #D4EDDA; color: #155724; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">CERRADOS</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['cerrados']}</div>
                 </td>
-                <td style="background-color: #FFF3CD; color: #856404; border-radius: 6px; width: 25%;">
-                    <div style="font-size: 10px; font-weight: bold;">PENDIENTES</div>
-                    <div style="font-size: 20px; font-weight: bold;">{kpis['pendientes']}</div>
+                <td style="background-color: #E2E3E5; color: #383D41; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">ANULADOS</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['anulados']}</div>
                 </td>
-                <td style="background-color: #CCE5FF; color: #004085; border-radius: 6px; width: 25%;">
-                    <div style="font-size: 10px; font-weight: bold;">AVANCE FÍSICO</div>
-                    <div style="font-size: 20px; font-weight: bold;">{kpis['avance']}</div>
+                <td style="background-color: #FFF3CD; color: #856404; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">PENDIENTES</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['pendientes']}</div>
+                </td>
+                <td style="background-color: #F1F5F9; color: #475569; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">NO RECIBIDOS</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['no_recibidos']}</div>
+                </td>
+                <td style="background-color: #EBF8FF; color: #2B6CB0; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">AVANCE DOC.</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['avance_doc']}</div>
+                </td>
+                <td style="background-color: #CCE5FF; color: #004085; border-radius: 6px; width: 14.2%;">
+                    <div style="font-size: 9px; font-weight: bold;">AVANCE FÍSICO</div>
+                    <div style="font-size: 17px; font-weight: bold;">{kpis['avance']}</div>
                 </td>
             </tr>
         </table>
@@ -1297,28 +1433,31 @@ def main():
                 tipo_obra_obj = str(override_est.get("tipo_obra") or obj.get("tipo_obra", "")).strip()
                 contrato_obj = str(override_est.get("contrato") or obj.get("contrato", "")).strip()
                 carpeta_obj = str(override_est.get("carpeta") or obj.get("carpeta_real") or obj.get("carpeta", "Raíz")).strip()
+                cant_entregables_obj = _parsear_entregables_seguro(
+                    override_est.get("cantidad_entregables", obj.get("cantidad_entregables", 0))
+                )
                 config_sub = override_est.get("config_sub") if isinstance(override_est.get("config_sub"), dict) else obj.get("config_sub", {})
                 campos_pers = config_sub.get("campos_personalizados", {}) if isinstance(config_sub, dict) else {}
                 id_pendiente = str(config_sub.get("id_campo_pendiente", "")) if isinstance(config_sub, dict) else ""
                 col_pendiente = str(campos_pers.get(id_pendiente, "PENDIENTE POR")).strip().upper()
 
                 clave_cache = (contrato_obj, carpeta_obj, url_obj)
-                df = cache_carpetas.get(clave_cache, pd.DataFrame()).copy()
-                if df.empty:
+                df_raw_carp = cache_carpetas.get(clave_cache, pd.DataFrame()).copy()
+                if df_raw_carp.empty and cant_entregables_obj == 0:
                     continue
 
-                df = aplicar_condiciones_filtro(df, cfg.get("condiciones_filtro", []))
-                if df.empty:
+                df_filtrado = aplicar_condiciones_filtro(df_raw_carp, cfg.get("condiciones_filtro", [])) if not df_raw_carp.empty else pd.DataFrame()
+                if df_filtrado.empty and cant_entregables_obj == 0:
                     continue
 
                 cols_usuario = cfg.get("columnas_excel", [])
                 if cols_usuario:
                     cols_mapeadas = ["DIAS" if str(c).upper() == "DIAS_TRANSCURRIDOS" else str(c).strip().upper() for c in cols_usuario]
-                    cols_finales = [c for c in cols_mapeadas if c in df.columns]
+                    cols_finales = [c for c in cols_mapeadas if c in df_filtrado.columns]
                 else:
-                    cols_finales = [c for c in ORDEN_COLUMNAS_DASHBOARD if c in df.columns]
+                    cols_finales = [c for c in ORDEN_COLUMNAS_DASHBOARD if c in df_filtrado.columns]
 
-                df_export = df[cols_finales].copy()
+                df_export = df_filtrado[cols_finales].copy() if not df_filtrado.empty else pd.DataFrame(columns=cols_finales)
                 total_registros += len(df_export)
 
                 etiqueta_hoja = f"{contrato_obj}_{carpeta_obj}"
@@ -1326,8 +1465,9 @@ def main():
                     "hoja": limpiar_nombre_hoja(etiqueta_hoja, hojas_usadas),
                     "titulo": f"Detalle de Documentos: {carpeta_obj}",
                     "df": df_export,
-                    "df_full": df,
+                    "df_full": df_filtrado,
                     "col_pendiente": col_pendiente,
+                    "cantidad_entregables": cant_entregables_obj,
                     "metadatos": {
                         "fecha": fecha_hora_str,
                         "alcance": alcance_obj,
@@ -1348,7 +1488,12 @@ def main():
 
             base_archivo = re.sub(r'[^\w\-]', '_', nombre_rep)
             ruta_grafico = f"grafico_{base_archivo}.png"
-            generar_grafico_resumen(df_resumen, roles_cols, ruta_grafico)
+            generar_grafico_resumen(
+                df_resumen,
+                roles_cols,
+                ruta_grafico,
+                df_resumen_revisiones=df_resumen_revisiones,
+            )
 
             ruta_excel = f"{base_archivo}_{fecha_archivo}.xlsx"
             ruta_pdf = f"{base_archivo}_{fecha_archivo}.pdf"
