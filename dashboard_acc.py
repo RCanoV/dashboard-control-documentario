@@ -588,6 +588,7 @@ def ejecutar_actualizacion_contrato_actual(info_contrato_ctx: dict, periodo_cort
 
 
 def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict:
+    """Separa estrictamente CERRADOS de ANULADOS y calcula Avance Documentario (%) y Avance Físico (%)."""
     total = len(df_full) if df_full is not None else 0
     if total == 0:
         return {
@@ -595,6 +596,7 @@ def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict
             "ANULADOS": 0,
             "PENDIENTES": 0,
             "TOTAL": 0,
+            "AVANCE DOC. (%)": 0.0,
             "AVANCE FÍSICO (%)": 0.0,
             "MAYOR RETRASO": "Sin datos",
         }
@@ -603,16 +605,20 @@ def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict
     mask_anulados = obtener_mascara_anulados_o_rechazados(df_calc, col_pendiente)
     anulados = int(mask_anulados.sum())
 
-    mask_cerrados = obtener_mascara_cerrados(df_calc, col_pendiente) | mask_anulados
-    cerrados = int(mask_cerrados.sum())
-    pendientes = total - cerrados
+    # Cerrados reales SIN incluir anulados/rechazados
+    mask_cerrados_puros = obtener_mascara_cerrados(df_calc, col_pendiente) & (~mask_anulados)
+    cerrados = int(mask_cerrados_puros.sum())
+    pendientes = max(0, total - cerrados - anulados)
+
+    base_valida_doc = total - anulados
+    avance_doc = round((cerrados / base_valida_doc * 100), 1) if base_valida_doc > 0 else 0.0
 
     av_validos = pd.to_numeric(df_calc["AVANCE_FISICO"], errors="coerce").dropna()
     avance_fisico = round(float(av_validos.mean()), 1) if len(av_validos) > 0 else 0.0
 
     col_pen_real = resolver_col_pendiente(df_calc, col_pendiente)
     mayor_retraso = "Sin pendientes"
-    df_abiertos = df_calc[~mask_cerrados].copy()
+    df_abiertos = df_calc[~(mask_cerrados_puros | mask_anulados)].copy()
     if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
         df_abiertos["DIAS_NUM"] = pd.to_numeric(df_abiertos["DIAS"], errors="coerce").fillna(0)
         if df_abiertos["DIAS_NUM"].max() > 0:
@@ -629,6 +635,7 @@ def construir_resumen_carpeta(df_full: pd.DataFrame, col_pendiente: str) -> dict
         "ANULADOS": anulados,
         "PENDIENTES": pendientes,
         "TOTAL": total,
+        "AVANCE DOC. (%)": avance_doc,
         "AVANCE FÍSICO (%)": avance_fisico,
         "MAYOR RETRASO": mayor_retraso,
     }
@@ -688,7 +695,6 @@ def color_barra_responsable(valor: str) -> str:
 
 
 def renderizar_grafico_avance_revisiones(df_rev_res: pd.DataFrame, clave_unica: str, titulo: str = "📐 Avance Físico por Revisiones"):
-    """Renderiza el gráfico de avance físico y cantidad de documentos por categoría de revisión."""
     if df_rev_res is None or df_rev_res.empty:
         return
 
@@ -1098,12 +1104,13 @@ def _render_vista_carpeta(
         st.caption(f"Fuente: {diag_carp}")
 
     res_k = construir_resumen_carpeta(df_t, col_pendiente)
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("📄 Total Documentos", res_k["TOTAL"])
-    k2.metric("✅ Cerrados", res_k["CERRADOS"], help="Incluye documentos anulados/rechazados")
-    k3.metric("🚫 Anulados / Rech.", res_k["ANULADOS"])
+    k1, k2, k3, k4, k5, k6 = st.columns(6)
+    k1.metric("📄 Total", res_k["TOTAL"])
+    k2.metric("✅ Cerrados", res_k["CERRADOS"], help="Solo documentos con estado/pendiente CERRADO (sin anulados)")
+    k3.metric("🚫 Anulados", res_k["ANULADOS"], help="Documentos anulados o rechazados")
     k4.metric("⏳ Pendientes", res_k["PENDIENTES"])
-    k5.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | Anulado/Rechazado: N/A")
+    k5.metric("📊 Avance Doc.", f"{res_k['AVANCE DOC. (%)']:.1f}%", help="Cerrados / (Total - Anulados)")
+    k6.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | Anulado/Rechazado: N/A")
 
     if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos"):
         st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
@@ -1410,15 +1417,32 @@ if modo_vista == "📁 Detalle de Contrato":
                 st.info("Selecciona al menos una carpeta.")
             else:
                 dfs_v_all, dfs_t_all = [], []
+                filas_res_carp_contrato = []
                 for nom_c in carpetas_sel_todas:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
+                    rk_c = construir_resumen_carpeta(df_ti, col_pendiente)
+                    filas_res_carp_contrato.append({
+                        "CARPETA": nom_c,
+                        "APARTADO": grupos_carpetas.get(nom_c, "OPERATIVA"),
+                        **rk_c,
+                    })
                     if not df_vi.empty:
                         if "CARPETA" not in df_vi.columns:
                             df_vi.insert(0, "CARPETA", nom_c)
                         dfs_v_all.append(df_vi)
                     if not df_ti.empty:
                         dfs_t_all.append(df_ti)
+
+                df_res_por_carp = pd.DataFrame(filas_res_carp_contrato)
+                if not df_res_por_carp.empty:
+                    with st.expander("📊 Avance y Resumen por Carpeta del Contrato", expanded=True):
+                        st.dataframe(
+                            df_res_por_carp,
+                            width="stretch",
+                            hide_index=True,
+                            column_config=obtener_config_columnas_porcentaje(df_res_por_carp),
+                        )
 
                 df_v_todas = pd.concat(dfs_v_all, ignore_index=True) if dfs_v_all else pd.DataFrame(columns=["CARPETA"] + ORDEN_COLUMNAS_DASHBOARD)
                 df_t_todas = pd.concat(dfs_t_all, ignore_index=True) if dfs_t_all else df_v_todas.copy()
@@ -1591,18 +1615,21 @@ elif modo_vista == "🗂️ Consolidado":
         cer_s = int(df_agrupado["CERRADOS"].sum())
         anu_s = int(df_agrupado["ANULADOS"].sum())
         pen_s = int(df_agrupado["PENDIENTES"].sum())
+        base_doc_s = tot_s - anu_s
+        av_doc_s = round((cer_s / base_doc_s * 100), 1) if base_doc_s > 0 else 0.0
         av_s = 0.0
         if not df_rev_cons.empty:
             fila_tot_rev = df_rev_cons[df_rev_cons["CATEGORÍA DE REVISIÓN"] == "TOTAL BASE CÁLCULO (VÁLIDOS)"]
             if not fila_tot_rev.empty:
                 av_s = float(fila_tot_rev["AVANCE PONDERADO (%)"].iloc[0])
 
-        ks1, ks2, ks3, ks4, ks5 = st.columns(5)
-        ks1.metric("📄 Total Documentos", tot_s)
+        ks1, ks2, ks3, ks4, ks5, ks6 = st.columns(6)
+        ks1.metric("📄 Total", tot_s)
         ks2.metric("✅ Cerrados", cer_s)
-        ks3.metric("🚫 Anulados / Rech.", anu_s)
+        ks3.metric("🚫 Anulados", anu_s)
         ks4.metric("⏳ Pendientes", pen_s)
-        ks5.metric("📈 Avance Físico Global", f"{av_s:.1f}%")
+        ks5.metric("📊 Avance Doc.", f"{av_doc_s:.1f}%")
+        ks6.metric("📈 Avance Físico", f"{av_s:.1f}%")
 
         if not df_rev_cons.empty:
             with st.expander("📐 Cuadro Resumen Consolidado de Avance Físico por Revisiones", expanded=True):
@@ -1617,9 +1644,9 @@ elif modo_vista == "🗂️ Consolidado":
             fig_s = px.bar(
                 df_agrupado,
                 x=agrup_actual,
-                y=["CERRADOS", "PENDIENTES"],
+                y=["CERRADOS", "ANULADOS", "PENDIENTES"],
                 barmode="stack",
-                color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
+                color_discrete_map={"CERRADOS": "#28a745", "ANULADOS": "#6c757d", "PENDIENTES": "#ffc107"},
                 title=f"📊 Estado Documentario por {agrup_actual.title()}",
             )
             fig_s.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
@@ -1672,7 +1699,7 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v2"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v3"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -1735,28 +1762,31 @@ elif modo_vista == "🌐 Reporte Global":
         cer_g = int(df_glob["CERRADOS"].sum())
         anu_g = int(df_glob["ANULADOS"].sum())
         pen_g = int(df_glob["PENDIENTES"].sum())
+        base_doc_g = tot_g - anu_g
+        av_doc_g = round((cer_g / base_doc_g * 100), 1) if base_doc_g > 0 else 0.0
         av_g = 0.0
         if not df_rev_glob.empty:
             fila_t = df_rev_glob[df_rev_glob["CATEGORÍA DE REVISIÓN"] == "TOTAL BASE CÁLCULO (VÁLIDOS)"]
             if not fila_t.empty:
                 av_g = float(fila_t["AVANCE PONDERADO (%)"].iloc[0])
 
-        kg1, kg2, kg3, kg4, kg5 = st.columns(5)
+        kg1, kg2, kg3, kg4, kg5, kg6 = st.columns(6)
         kg1.metric("📄 Total Global", tot_g)
         kg2.metric("✅ Cerrados", cer_g)
-        kg3.metric("🚫 Anulados / Rech.", anu_g)
+        kg3.metric("🚫 Anulados", anu_g)
         kg4.metric("⏳ Pendientes", pen_g)
-        kg5.metric("📈 Avance Físico Global", f"{av_g:.1f}%")
+        kg5.metric("📊 Avance Doc.", f"{av_doc_g:.1f}%")
+        kg6.metric("📈 Avance Físico", f"{av_g:.1f}%")
 
         gg1, gg2 = st.columns(2)
         with gg1:
-            df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "PENDIENTES"]].sum()
+            df_graf_g = df_glob.groupby("PROYECTO", as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES"]].sum()
             fig_g = px.bar(
                 df_graf_g,
                 x="PROYECTO",
-                y=["CERRADOS", "PENDIENTES"],
+                y=["CERRADOS", "ANULADOS", "PENDIENTES"],
                 barmode="stack",
-                color_discrete_map={"CERRADOS": "#28a745", "PENDIENTES": "#ffc107"},
+                color_discrete_map={"CERRADOS": "#28a745", "ANULADOS": "#6c757d", "PENDIENTES": "#ffc107"},
                 title="📊 Estado Documentario Global por Proyecto",
             )
             fig_g.update_layout(height=360, xaxis_title="", yaxis_title="Documentos")
