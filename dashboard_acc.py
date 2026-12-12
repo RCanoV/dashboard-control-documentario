@@ -128,6 +128,120 @@ def formatear_tabla_tabular(df: pd.DataFrame, cols_jerarquia: list[str]) -> pd.D
     return df_vis
 
 
+def construir_tabla_por_apartado_con_subtotales(df_res_carp: pd.DataFrame) -> pd.DataFrame:
+    """
+    Subdivide la tabla de carpetas por APARTADO, agrega un desglose de avance (SUBTOTAL)
+    por cada apartado y un TOTAL GENERAL al final.
+    """
+    if df_res_carp is None or df_res_carp.empty or "APARTADO" not in df_res_carp.columns:
+        return df_res_carp.copy() if df_res_carp is not None else pd.DataFrame()
+
+    orden_apartados = []
+    for ap in df_res_carp["APARTADO"].fillna("OPERATIVA").astype(str).str.strip():
+        if ap not in orden_apartados:
+            orden_apartados.append(ap)
+
+    filas_salida = []
+    tot_cer = tot_anu = tot_pen = tot_nrec = tot_total = 0
+    suma_fis_global = 0.0
+    denom_fis_global = 0
+
+    for ap in orden_apartados:
+        sub = df_res_carp[df_res_carp["APARTADO"].fillna("OPERATIVA").astype(str).str.strip() == ap].copy()
+        if sub.empty:
+            continue
+
+        for idx_r, (_, r) in enumerate(sub.iterrows()):
+            fila_dict = r.to_dict()
+            if idx_r > 0:
+                fila_dict["APARTADO"] = ""
+            filas_salida.append(fila_dict)
+
+        c_cer = int(pd.to_numeric(sub["CERRADOS"], errors="coerce").fillna(0).sum())
+        c_anu = int(pd.to_numeric(sub["ANULADOS"], errors="coerce").fillna(0).sum())
+        c_pen = int(pd.to_numeric(sub["PENDIENTES"], errors="coerce").fillna(0).sum())
+        c_nrec = int(pd.to_numeric(sub["NO RECIBIDOS"], errors="coerce").fillna(0).sum()) if "NO RECIBIDOS" in sub.columns else 0
+        c_tot = int(pd.to_numeric(sub["TOTAL"], errors="coerce").fillna(0).sum())
+
+        base_doc_ap = c_tot - c_anu
+        av_doc_ap = round((c_cer / base_doc_ap * 100), 1) if base_doc_ap > 0 else 0.0
+
+        # Avance físico ponderado del apartado por cantidad de documentos válidos de cada carpeta
+        av_fis_ap = 0.0
+        if "AVANCE FÍSICO (%)" in sub.columns:
+            pesos_ap = 0.0
+            denom_ap = 0
+            for _, r_c in sub.iterrows():
+                tot_c = int(pd.to_numeric(r_c.get("TOTAL", 0), errors="coerce") or 0)
+                anu_c = int(pd.to_numeric(r_c.get("ANULADOS", 0), errors="coerce") or 0)
+                val_c = max(0, tot_c - anu_c)
+                af_c = float(pd.to_numeric(r_c.get("AVANCE FÍSICO (%)", 0.0), errors="coerce") or 0.0)
+                pesos_ap += af_c * val_c
+                denom_ap += val_c
+            av_fis_ap = round(pesos_ap / denom_ap, 1) if denom_ap > 0 else 0.0
+            suma_fis_global += pesos_ap
+            denom_fis_global += denom_ap
+
+        filas_salida.append({
+            "CARPETA": f"SUBTOTAL — {ap}",
+            "APARTADO": ap,
+            "CERRADOS": c_cer,
+            "ANULADOS": c_anu,
+            "PENDIENTES": c_pen,
+            "NO RECIBIDOS": c_nrec,
+            "TOTAL": c_tot,
+            "AVANCE DOC. (%)": av_doc_ap,
+            "AVANCE FÍSICO (%)": av_fis_ap,
+            "MAYOR RETRASO": f"Av. Doc: {av_doc_ap:.1f}% | Av. Fís: {av_fis_ap:.1f}%",
+        })
+
+        tot_cer += c_cer
+        tot_anu += c_anu
+        tot_pen += c_pen
+        tot_nrec += c_nrec
+        tot_total += c_tot
+
+    if len(orden_apartados) >= 1 and filas_salida:
+        base_doc_tot = tot_total - tot_anu
+        av_doc_tot = round((tot_cer / base_doc_tot * 100), 1) if base_doc_tot > 0 else 0.0
+        av_fis_tot = round(suma_fis_global / denom_fis_global, 1) if denom_fis_global > 0 else 0.0
+
+        filas_salida.append({
+            "CARPETA": "TOTAL GENERAL",
+            "APARTADO": "",
+            "CERRADOS": tot_cer,
+            "ANULADOS": tot_anu,
+            "PENDIENTES": tot_pen,
+            "NO RECIBIDOS": tot_nrec,
+            "TOTAL": tot_total,
+            "AVANCE DOC. (%)": av_doc_tot,
+            "AVANCE FÍSICO (%)": av_fis_tot,
+            "MAYOR RETRASO": f"Av. Doc: {av_doc_tot:.1f}% | Av. Fís: {av_fis_tot:.1f}%",
+        })
+
+    return pd.DataFrame(filas_salida)
+
+
+def _estilo_filas_subtotales_y_estado(df: pd.DataFrame, col_pendiente: str = None):
+    if df is None or df.empty:
+        return df
+    col_pen_real = resolver_col_pendiente(df, col_pendiente)
+
+    def _aplicar_estilo_fila(row):
+        cod_o_carp = str(row.get("CARPETA", "")).strip().upper()
+        if cod_o_carp == "TOTAL GENERAL":
+            return ["background-color: #1A365D; color: #FFFFFF; font-weight: 700;" for _ in row]
+        if cod_o_carp.startswith("SUBTOTAL"):
+            return ["background-color: #E2E8F0; color: #1A365D; font-weight: 700;" for _ in row]
+
+        if col_pen_real and col_pen_real in row.index:
+            bg, fg = obtener_colores_estado(row[col_pen_real])
+            return [f"background-color: {bg}; color: {fg}; font-weight: 500;" for _ in row]
+        return ["" for _ in row]
+
+    return df.style.apply(_aplicar_estilo_fila, axis=1)
+
+
 def listar_carpetas_de_estructura(estructura: dict) -> list[dict]:
     items = []
     if not isinstance(estructura, dict):
@@ -414,7 +528,11 @@ def _procesar_carpeta_config(
             ruta_actual=nombre_pestana,
         )
         if not datos_carpeta:
-            diagnostico = f"ℹ️ Sin archivos PDF en '{nombre_pestana}'."
+            diagnostico = (
+                "ℹ️ Sin documentos en ACC (contabilizado como NO RECIBIDO = 1 en Cierre Documental)."
+                if grupo_carpeta == "CIERRE DOCUMENTAL"
+                else f"ℹ️ Sin archivos PDF en '{nombre_pestana}'."
+            )
         else:
             diagnostico = f"☁️ Consultado en vivo desde Autodesk ACC ({len(datos_carpeta)} PDFs)"
 
@@ -535,12 +653,20 @@ def extraer_datos_contrato_completo(
         resultados_vista[pest] = df_p
         resultados_todo[pest] = df_t
         diagnosticos[pest] = diag
-        grupos_carpetas[pest] = cfg_c_enriquecida.get("grupo_carpeta", "OPERATIVA")
+        grupo_p = cfg_c_enriquecida.get("grupo_carpeta", "OPERATIVA")
+        grupos_carpetas[pest] = grupo_p
         try:
             cant_e = int(float(str(cfg_c_enriquecida.get("cantidad_entregables", 0) or 0)))
-            entregables_carpetas[pest] = cant_e if cant_e > 0 else 0
+            cant_e = cant_e if cant_e > 0 else 0
         except Exception:
-            entregables_carpetas[pest] = 0
+            cant_e = 0
+
+        # Si es CIERRE DOCUMENTAL y no se ingresó cantidad_entregables ni se encontraron documentos,
+        # se toma 1 entregable esperado para que figure NO RECIBIDO = 1 y entre en el avance.
+        if grupo_p == "CIERRE DOCUMENTAL" and cant_e == 0 and (df_t is None or df_t.empty):
+            cant_e = 1
+
+        entregables_carpetas[pest] = cant_e
 
     return {
         "datos": resultados_vista,
@@ -604,13 +730,18 @@ def construir_resumen_carpeta(
     df_full: pd.DataFrame,
     col_pendiente: str,
     cantidad_entregables: int = 0,
+    es_cierre_documental: bool = False,
 ) -> dict:
     """
-    Separa CERRADOS, ANULADOS, PENDIENTES y NO RECIBIDOS (cuando cantidad_entregables > 0).
-    Calcula Avance Doc. (%) y Avance Físico (%) ponderando No Recibidos con 0%.
+    Separa CERRADOS, ANULADOS, PENDIENTES y NO RECIBIDOS.
+    En CIERRE DOCUMENTAL, si no hay documentos encontrados y cantidad_entregables == 0,
+    asigna NO RECIBIDOS = 1 para reflejar la carpeta pendiente de recepción en el avance.
     """
     cant_esp = max(0, int(cantidad_entregables or 0))
     encontrados = len(df_full) if df_full is not None else 0
+
+    if encontrados == 0 and cant_esp == 0 and es_cierre_documental:
+        cant_esp = 1
 
     if encontrados == 0 and cant_esp == 0:
         return {
@@ -653,7 +784,7 @@ def construir_resumen_carpeta(
     avance_fisico = round(float(av_validos.sum()) / denom_fisico, 1) if denom_fisico > 0 else 0.0
 
     col_pen_real = resolver_col_pendiente(df_calc, col_pendiente) if not df_calc.empty else None
-    mayor_retraso = "Sin pendientes"
+    mayor_retraso = "Sin recibidos" if (encontrados == 0 and no_recibidos > 0) else "Sin pendientes"
     if not df_calc.empty:
         df_abiertos = df_calc[~(mask_cerrados_puros | mask_anulados)].copy()
         if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
@@ -1148,665 +1279,6 @@ def exportar_df_a_pdf(
     return buf.getvalue()
 
 
-def exportar_reporte_ejecutivo_pdf(
-    df_glob: pd.DataFrame,
-    df_docs: pd.DataFrame,
-    metadata: dict,
-    ruta_logo: str,
-) -> bytes:
-    def _pie_pagina(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 8.5)
-        canvas.setFillColor(colors.HexColor("#4A5568"))
-        canvas.drawString(doc.leftMargin, 15, "Desarrollado por Roberto Cano - Shougang Hierro Perú")
-        canvas.drawRightString(doc.pagesize[0] - doc.rightMargin, 15, f"Página {doc.page}")
-        canvas.restoreState()
-
-    def _esc(val) -> str:
-        return (
-            ("" if pd.isna(val) else str(val))
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-        )
-
-    PALETA_GLOBAL = {
-        "primario": "#1A365D",
-        "acento": "#2B6CB0",
-        "suave": "#EDF2F7",
-        "alterno": "#F8FAFC",
-    }
-    PALETAS_ALCANCE = [
-        {"primario": "#1E3A8A", "acento": "#2563EB", "suave": "#DBEAFE", "alterno": "#EFF6FF"},
-        {"primario": "#14532D", "acento": "#16A34A", "suave": "#DCFCE7", "alterno": "#F0FDF4"},
-        {"primario": "#134E4A", "acento": "#0D9488", "suave": "#CCFBF1", "alterno": "#F0FDFA"},
-        {"primario": "#7F1D1D", "acento": "#DC2626", "suave": "#FEE2E2", "alterno": "#FEF2F2"},
-        {"primario": "#4C1D95", "acento": "#7C3AED", "suave": "#EDE9FE", "alterno": "#F5F3FF"},
-        {"primario": "#78350F", "acento": "#D97706", "suave": "#FEF3C7", "alterno": "#FFFBEB"},
-    ]
-
-    buf = BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=landscape(letter),
-        leftMargin=26,
-        rightMargin=26,
-        topMargin=22,
-        bottomMargin=32,
-    )
-    ancho_util = 740
-    styles = getSampleStyleSheet()
-
-    st_sub_portada = ParagraphStyle(
-        "SubPortada", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=9, leading=12.5, textColor=colors.HexColor("#4A5568"),
-    )
-    st_hdr = ParagraphStyle(
-        "HdrEj", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=6.8, leading=8.5, textColor=colors.whitesmoke,
-    )
-    st_cell = ParagraphStyle(
-        "CellEj", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=6.8, leading=8.5, textColor=colors.HexColor("#1A202C"),
-    )
-    st_cell_sm = ParagraphStyle(
-        "CellEjSm", parent=styles["Normal"], fontName="Helvetica",
-        fontSize=6.4, leading=8.0, textColor=colors.HexColor("#1A202C"),
-    )
-    st_kpi_lbl = ParagraphStyle(
-        "KpiLbl", parent=styles["Normal"], fontName="Helvetica-Bold",
-        fontSize=6.5, leading=8.2, alignment=1, textColor=colors.HexColor("#4A5568"),
-    )
-
-    def _st_seccion(paleta: dict):
-        return ParagraphStyle(
-            f"Sec_{paleta['primario']}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=9, leading=11.5, textColor=colors.HexColor(paleta["primario"]),
-            spaceBefore=5, spaceAfter=3,
-        )
-
-    def _st_cell_bold(paleta: dict, size: float = 6.8):
-        return ParagraphStyle(
-            f"CBold_{paleta['primario']}_{size}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=size, leading=size + 2, textColor=colors.HexColor(paleta["primario"]),
-        )
-
-    def _st_kpi_val(paleta: dict):
-        return ParagraphStyle(
-            f"KpiVal_{paleta['primario']}", parent=styles["Normal"], fontName="Helvetica-Bold",
-            fontSize=11.5, leading=14.5, alignment=1, textColor=colors.HexColor(paleta["primario"]),
-        )
-
-    def _bloque_encabezado(etiqueta_nivel: str, titulo: str, subtitulo: str, paleta: dict):
-        logo = (
-            RLImage(ruta_logo, width=100, height=32, kind="proportional")
-            if os.path.exists(ruta_logo)
-            else Paragraph("", styles["Normal"])
-        )
-        txt = (
-            f"<font size=8 color='{paleta['acento']}'><b>{_esc(etiqueta_nivel.upper())}</b></font><br/>"
-            f"<b><font size=13.5 color='{paleta['primario']}'>{_esc(titulo)}</font></b><br/>"
-            f"<font size=8.2 color='#4A5568'>{_esc(subtitulo)}</font>"
-        )
-        t_cab = Table([[logo, Paragraph(txt, st_sub_portada)]], colWidths=[118, ancho_util - 118])
-        t_cab.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 0), (-1, 0), 2.0, colors.HexColor(paleta["primario"])),
-            ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
-        ]))
-        return t_cab
-
-    def _bloque_kpis(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, paleta: dict):
-        tot = int(df_sub["TOTAL"].sum()) if not df_sub.empty else 0
-        cer = int(df_sub["CERRADOS"].sum()) if not df_sub.empty else 0
-        anu = int(df_sub["ANULADOS"].sum()) if not df_sub.empty else 0
-        pen = int(df_sub["PENDIENTES"].sum()) if not df_sub.empty else 0
-        nrec = int(df_sub["NO RECIBIDOS"].sum()) if ("NO RECIBIDOS" in df_sub.columns and not df_sub.empty) else 0
-        base_doc = tot - anu
-        av_doc = round(cer / base_doc * 100, 1) if base_doc > 0 else 0.0
-
-        av_fis = 0.0
-        if df_docs_sub is not None and not df_docs_sub.empty and "AVANCE_FISICO" in df_docs_sub.columns:
-            s_av = pd.to_numeric(df_docs_sub["AVANCE_FISICO"], errors="coerce").dropna()
-            denom = len(s_av) + nrec
-            av_fis = round(float(s_av.sum()) / denom, 1) if denom > 0 else 0.0
-
-        st_kv = _st_kpi_val(paleta)
-        datos_kpi = [
-            [
-                Paragraph("TOTAL", st_kpi_lbl),
-                Paragraph("CERRADOS", st_kpi_lbl),
-                Paragraph("ANULADOS", st_kpi_lbl),
-                Paragraph("PENDIENTES", st_kpi_lbl),
-                Paragraph("NO RECIB.", st_kpi_lbl),
-                Paragraph("AVANCE DOC.", st_kpi_lbl),
-                Paragraph("AVANCE FÍSICO", st_kpi_lbl),
-            ],
-            [
-                Paragraph(f"{tot:,}", st_kv),
-                Paragraph(f"<font color='#155724'>{cer:,}</font>", st_kv),
-                Paragraph(f"<font color='#4A5568'>{anu:,}</font>", st_kv),
-                Paragraph(f"<font color='#B7791F'>{pen:,}</font>", st_kv),
-                Paragraph(f"<font color='#475569'>{nrec:,}</font>", st_kv),
-                Paragraph(f"<font color='#2B6CB0'>{av_doc:.1f}%</font>", st_kv),
-                Paragraph(f"<font color='{paleta['primario']}'>{av_fis:.1f}%</font>", st_kv),
-            ],
-        ]
-        t_kpi = Table(datos_kpi, colWidths=[ancho_util / 7] * 7)
-        t_kpi.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(paleta["alterno"])),
-            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor(paleta["primario"])),
-            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ]))
-        return t_kpi
-
-    def _tabla_agrupada(
-        df_sub: pd.DataFrame,
-        df_docs_sub: pd.DataFrame,
-        col_grupo: str,
-        paleta: dict,
-        col_hijo: str = None,
-        etiqueta_hijo: str = None,
-    ):
-        if df_sub is None or df_sub.empty:
-            return Paragraph("Sin registros.", st_cell)
-
-        df_tmp = df_sub.copy()
-        if "NO RECIBIDOS" not in df_tmp.columns:
-            df_tmp["NO RECIBIDOS"] = 0
-
-        grp = df_tmp.groupby(col_grupo, as_index=False)[["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS", "TOTAL"]].sum()
-        if col_hijo and col_hijo in df_tmp.columns:
-            conteos = df_tmp.groupby(col_grupo)[col_hijo].nunique().reset_index(name="_HIJOS")
-            grp = grp.merge(conteos, on=col_grupo, how="left")
-
-        base_v = (grp["TOTAL"] - grp["ANULADOS"]).replace(0, 1)
-        grp["AVANCE DOC. (%)"] = np.where(
-            (grp["TOTAL"] - grp["ANULADOS"]) > 0,
-            (grp["CERRADOS"] / base_v * 100).round(1),
-            0.0,
-        )
-
-        mapa_av_fis = {}
-        if df_docs_sub is not None and not df_docs_sub.empty and col_grupo in df_docs_sub.columns:
-            for k, g_d in df_docs_sub.groupby(col_grupo):
-                nrec_k = int(grp.loc[grp[col_grupo] == k, "NO RECIBIDOS"].sum())
-                s_av = pd.to_numeric(g_d["AVANCE_FISICO"], errors="coerce").dropna()
-                denom_k = len(s_av) + nrec_k
-                mapa_av_fis[k] = round(float(s_av.sum()) / denom_k, 1) if denom_k > 0 else 0.0
-
-        grp["AVANCE FÍSICO (%)"] = grp[col_grupo].map(lambda x: mapa_av_fis.get(x, 0.0))
-        grp = grp.sort_values(by=col_grupo, key=lambda s: s.astype(str).str.upper(), kind="stable")
-
-        tot_c = int(grp["CERRADOS"].sum())
-        tot_a = int(grp["ANULADOS"].sum())
-        tot_p = int(grp["PENDIENTES"].sum())
-        tot_nr = int(grp["NO RECIBIDOS"].sum())
-        tot_t = int(grp["TOTAL"].sum())
-        tot_av_doc = round(tot_c / (tot_t - tot_a) * 100, 1) if (tot_t - tot_a) > 0 else 0.0
-        s_av_tot = pd.to_numeric(df_docs_sub["AVANCE_FISICO"], errors="coerce").dropna() if (df_docs_sub is not None and not df_docs_sub.empty) else pd.Series(dtype=float)
-        denom_tot = len(s_av_tot) + tot_nr
-        tot_av_fis = round(float(s_av_tot.sum()) / denom_tot, 1) if denom_tot > 0 else 0.0
-        st_cb = _st_cell_bold(paleta)
-
-        tiene_hijo = bool(col_hijo and "_HIJOS" in grp.columns)
-        if tiene_hijo:
-            headers = [col_grupo, etiqueta_hijo or col_hijo, "CERR.", "ANUL.", "PEND.", "NO REC.", "TOTAL", "AV. DOC.", "AV. FÍS."]
-            anchos = [
-                ancho_util * 0.28, ancho_util * 0.09,
-                ancho_util * 0.08, ancho_util * 0.08, ancho_util * 0.08, ancho_util * 0.08, ancho_util * 0.09, ancho_util * 0.11, ancho_util * 0.11,
-            ]
-        else:
-            headers = [col_grupo, "CERR.", "ANUL.", "PEND.", "NO REC.", "TOTAL", "AV. DOC.", "AV. FÍS."]
-            anchos = [
-                ancho_util * 0.34,
-                ancho_util * 0.085, ancho_util * 0.085, ancho_util * 0.09, ancho_util * 0.085, ancho_util * 0.095, ancho_util * 0.11, ancho_util * 0.11,
-            ]
-
-        mat = [[Paragraph(h, st_hdr) for h in headers]]
-        for _, r in grp.iterrows():
-            fila = [Paragraph(_esc(r[col_grupo]), st_cell)]
-            if tiene_hijo:
-                fila.append(Paragraph(f"{int(r['_HIJOS']):,}", st_cell))
-            fila.extend([
-                Paragraph(f"{int(r['CERRADOS']):,}", st_cell),
-                Paragraph(f"{int(r['ANULADOS']):,}", st_cell),
-                Paragraph(f"{int(r['PENDIENTES']):,}", st_cell),
-                Paragraph(f"{int(r['NO RECIBIDOS']):,}", st_cell),
-                Paragraph(f"{int(r['TOTAL']):,}", st_cell),
-                Paragraph(f"{float(r['AVANCE DOC. (%)']):.1f}%", st_cell),
-                Paragraph(f"{float(r['AVANCE FÍSICO (%)']):.1f}%", st_cell),
-            ])
-            mat.append(fila)
-
-        fila_tot = [Paragraph("TOTAL GENERAL", st_cb)]
-        if tiene_hijo:
-            fila_tot.append(Paragraph(f"{int(grp['_HIJOS'].sum()):,}", st_cb))
-        fila_tot.extend([
-            Paragraph(f"{tot_c:,}", st_cb),
-            Paragraph(f"{tot_a:,}", st_cb),
-            Paragraph(f"{tot_p:,}", st_cb),
-            Paragraph(f"{tot_nr:,}", st_cb),
-            Paragraph(f"{tot_t:,}", st_cb),
-            Paragraph(f"{tot_av_doc:.1f}%", st_cb),
-            Paragraph(f"{tot_av_fis:.1f}%", st_cb),
-        ])
-        mat.append(fila_tot)
-
-        t = Table(mat, repeatRows=1, colWidths=anchos)
-        estilos = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["primario"])),
-            ("BACKGROUND", (0, len(mat) - 1), (-1, len(mat) - 1), colors.HexColor(paleta["suave"])),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]
-        for i in range(1, len(mat) - 1):
-            if i % 2 == 0:
-                estilos.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(paleta["alterno"])))
-        t.setStyle(TableStyle(estilos))
-        return t
-
-    def _tabla_desglose_portada(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, mapa_paletas_alc: dict):
-        if df_sub is None or df_sub.empty:
-            return Paragraph("Sin registros.", st_cell)
-
-        df_tmp = df_sub.copy()
-        if "NO RECIBIDOS" not in df_tmp.columns:
-            df_tmp["NO RECIBIDOS"] = 0
-
-        grp = (
-            df_tmp.groupby(["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO"], as_index=False)[
-                ["CERRADOS", "ANULADOS", "PENDIENTES", "NO RECIBIDOS", "TOTAL"]
-            ]
-            .sum()
-            .sort_values(
-                by=["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO"],
-                key=lambda s: s.astype(str).str.upper(),
-                kind="stable",
-            )
-            .reset_index(drop=True)
-        )
-        base_v = (grp["TOTAL"] - grp["ANULADOS"]).replace(0, 1)
-        grp["AVANCE DOC. (%)"] = np.where((grp["TOTAL"] - grp["ANULADOS"]) > 0, (grp["CERRADOS"] / base_v * 100).round(1), 0.0)
-
-        mapa_fis = {}
-        if df_docs_sub is not None and not df_docs_sub.empty:
-            for keys, g_d in df_docs_sub.groupby(["ALCANCE", "SUBPROYECTO", "TIPO_OBRA", "CONTRATO"]):
-                nrec_k = int(grp.loc[
-                    (grp["ALCANCE"] == keys[0])
-                    & (grp["SUBPROYECTO"] == keys[1])
-                    & (grp["TIPO DE OBRA"] == keys[2])
-                    & (grp["CONTRATO"] == keys[3]),
-                    "NO RECIBIDOS",
-                ].sum())
-                s_av = pd.to_numeric(g_d["AVANCE_FISICO"], errors="coerce").dropna()
-                denom_k = len(s_av) + nrec_k
-                mapa_fis[keys] = round(float(s_av.sum()) / denom_k, 1) if denom_k > 0 else 0.0
-
-        headers = ["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO", "CERR.", "ANUL.", "PEND.", "N.REC", "TOTAL", "AV.DOC", "AV.FÍS"]
-        anchos = [
-            ancho_util * 0.12,
-            ancho_util * 0.15,
-            ancho_util * 0.12,
-            ancho_util * 0.21,
-            ancho_util * 0.052,
-            ancho_util * 0.052,
-            ancho_util * 0.052,
-            ancho_util * 0.052,
-            ancho_util * 0.056,
-            ancho_util * 0.068,
-            ancho_util * 0.068,
-        ]
-
-        mat = [[Paragraph(h, st_hdr) for h in headers]]
-        estilos = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(PALETA_GLOBAL["primario"])),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-        ]
-
-        prev_alc = prev_proy = prev_tipo = None
-        for idx_r, r in grp.iterrows():
-            alc_v = str(r["ALCANCE"])
-            proy_v = str(r["SUBPROYECTO"])
-            tipo_v = str(r["TIPO DE OBRA"])
-            cont_v = str(r["CONTRATO"])
-            pal_alc = mapa_paletas_alc.get(alc_v, PALETA_GLOBAL)
-
-            mostrar_alc = alc_v if alc_v != prev_alc else ""
-            mostrar_proy = proy_v if (alc_v, proy_v) != (prev_alc, prev_proy) else ""
-            mostrar_tipo = tipo_v if (alc_v, proy_v, tipo_v) != (prev_alc, prev_proy, prev_tipo) else ""
-            prev_alc, prev_proy, prev_tipo = alc_v, proy_v, tipo_v
-
-            av_fis_v = mapa_fis.get((alc_v, proy_v, tipo_v, cont_v), 0.0)
-            st_alc_bold = _st_cell_bold(pal_alc, size=6.6)
-            mat.append([
-                Paragraph(_esc(mostrar_alc), st_alc_bold),
-                Paragraph(_esc(mostrar_proy), st_cell_sm),
-                Paragraph(_esc(mostrar_tipo), st_cell_sm),
-                Paragraph(_esc(cont_v), st_cell_sm),
-                Paragraph(f"{int(r['CERRADOS']):,}", st_cell_sm),
-                Paragraph(f"{int(r['ANULADOS']):,}", st_cell_sm),
-                Paragraph(f"{int(r['PENDIENTES']):,}", st_cell_sm),
-                Paragraph(f"{int(r['NO RECIBIDOS']):,}", st_cell_sm),
-                Paragraph(f"{int(r['TOTAL']):,}", st_cell_sm),
-                Paragraph(f"{float(r['AVANCE DOC. (%)']):.1f}%", st_cell_sm),
-                Paragraph(f"{av_fis_v:.1f}%", st_cell_sm),
-            ])
-            row_num = idx_r + 1
-            estilos.append(("BACKGROUND", (0, row_num), (-1, row_num), colors.HexColor(pal_alc["alterno"])))
-            if mostrar_alc and idx_r > 0:
-                estilos.append(("LINEABOVE", (0, row_num), (-1, row_num), 1.0, colors.HexColor(pal_alc["primario"])))
-
-        t = Table(mat, repeatRows=1, colWidths=anchos)
-        t.setStyle(TableStyle(estilos))
-        return t
-
-    def _bloque_revisiones_y_estado(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, paleta: dict):
-        ancho_lado = (ancho_util - 16) / 2
-        st_sec = _st_seccion(paleta)
-        st_cb = _st_cell_bold(paleta)
-        nrec_sub = int(df_sub["NO RECIBIDOS"].sum()) if ("NO RECIBIDOS" in df_sub.columns and not df_sub.empty) else 0
-        ent_map_sub = {}
-        if not df_sub.empty and "CARPETA" in df_sub.columns and "NO RECIBIDOS" in df_sub.columns:
-            for c_n, g_c in df_sub.groupby("CARPETA"):
-                nr_c = int(g_c["NO RECIBIDOS"].sum())
-                if nr_c > 0:
-                    ent_map_sub[c_n] = int(g_c["TOTAL"].sum() - g_c["ANULADOS"].sum())
-
-        df_rev = construir_resumen_avance_revisiones(
-            df_docs_sub,
-            no_recibidos_extra=nrec_sub,
-            entregables_por_carpeta=ent_map_sub,
-        )
-        if df_rev is None or df_rev.empty:
-            t_rev = Paragraph("Sin datos de revisiones.", st_cell)
-        else:
-            mat_r = [[Paragraph(h, st_hdr) for h in ["CARPETA", "LIT.", "N.AB", "N.CE", "N.REC", "AV.FÍS", "EXCL."]]]
-            for _, r in df_rev.iterrows():
-                es_tot = str(r["CARPETA"]) == "TOTAL GENERAL"
-                st_usar = st_cb if es_tot else st_cell_sm
-                mat_r.append([
-                    Paragraph(_esc(r["CARPETA"]), st_usar),
-                    Paragraph(f"{int(r['LITERAL (65%)']):,}", st_usar),
-                    Paragraph(f"{int(r['NUM. ABIERTA (95%)']):,}", st_usar),
-                    Paragraph(f"{int(r['NUM. CERRADA (100%)']):,}", st_usar),
-                    Paragraph(f"{int(r['NO RECIBIDOS (0%)']):,}", st_usar),
-                    Paragraph(f"{float(r['AVANCE FÍSICO (%)']):.1f}%", st_usar),
-                    Paragraph(f"{int(r['EXCLUIDOS (N/A)']):,}", st_usar),
-                ])
-            t_rev = Table(
-                mat_r,
-                repeatRows=1,
-                colWidths=[ancho_lado * 0.30, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.15, ancho_lado * 0.11],
-            )
-            t_rev.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-            ]))
-
-        df_est = construir_tabla_resumen_por_estado(df_docs_sub, incluir_total=True, no_recibidos_extra=nrec_sub)
-        if df_est is None or df_est.empty:
-            t_est = Paragraph("Sin datos de estado.", st_cell)
-        else:
-            mat_e = [[Paragraph(h, st_hdr) for h in ["ESTADO", "CANTIDAD", "PORCENTAJE (%)"]]]
-            for _, r in df_est.iterrows():
-                es_tot = str(r["ESTADO"]) == "TOTAL"
-                st_usar = st_cb if es_tot else st_cell_sm
-                mat_e.append([
-                    Paragraph(_esc(r["ESTADO"]), st_usar),
-                    Paragraph(f"{int(r['CANTIDAD']):,}", st_usar),
-                    Paragraph(f"{float(r['PORCENTAJE (%)']):.1f}%", st_usar),
-                ])
-            t_est = Table(mat_e, repeatRows=1, colWidths=[ancho_lado * 0.54, ancho_lado * 0.23, ancho_lado * 0.23])
-            t_est.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-            ]))
-
-        cont = Table(
-            [
-                [Paragraph("AVANCE FÍSICO POR REVISIONES (CARPETA)", st_sec), Paragraph("RESUMEN POR ESTADO DOCUMENTARIO", st_sec)],
-                [t_rev, t_est],
-            ],
-            colWidths=[ancho_lado + 8, ancho_lado + 8],
-        )
-        cont.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (0, -1), 0),
-            ("RIGHTPADDING", (0, 0), (0, -1), 8),
-            ("LEFTPADDING", (1, 0), (1, -1), 8),
-            ("RIGHTPADDING", (1, 0), (1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
-        return cont
-
-    def _filtrar_res(df_src: pd.DataFrame, alc=None, proy=None, tipo=None, cont=None) -> pd.DataFrame:
-        if df_src is None or df_src.empty:
-            return pd.DataFrame()
-        out = df_src
-        if alc is not None:
-            out = out[out["ALCANCE"] == alc]
-        if proy is not None:
-            out = out[out["SUBPROYECTO"] == proy]
-        if tipo is not None:
-            out = out[out["TIPO DE OBRA"] == tipo]
-        if cont is not None:
-            out = out[out["CONTRATO"] == cont]
-        return out
-
-    def _filtrar_docs(df_src: pd.DataFrame, alc=None, proy=None, tipo=None, cont=None) -> pd.DataFrame:
-        if df_src is None or df_src.empty:
-            return pd.DataFrame()
-        out = df_src
-        if alc is not None and "ALCANCE" in out.columns:
-            out = out[out["ALCANCE"] == alc]
-        if proy is not None and "SUBPROYECTO" in out.columns:
-            out = out[out["SUBPROYECTO"] == proy]
-        if tipo is not None and "TIPO_OBRA" in out.columns:
-            out = out[out["TIPO_OBRA"] == tipo]
-        if cont is not None and "CONTRATO" in out.columns:
-            out = out[out["CONTRATO"] == cont]
-        return out
-
-    elements = []
-    fecha_gen = metadata.get("fecha", "")
-    corte_gen = metadata.get("corte", "")
-
-    alcances_ordenados = sorted(df_glob["ALCANCE"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-    mapa_paletas_alc = {alc: PALETAS_ALCANCE[i % len(PALETAS_ALCANCE)] for i, alc in enumerate(alcances_ordenados)}
-
-    # 0. CARÁTULA GLOBAL
-    n_alc = int(df_glob["ALCANCE"].nunique())
-    n_sub = int(df_glob["SUBPROYECTO"].nunique())
-    n_tip = int(df_glob.groupby(["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA"]).ngroups)
-    n_con = int(df_glob.groupby(["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
-
-    elements.append(_bloque_encabezado(
-        "REPORTE EJECUTIVO GLOBAL",
-        "RESUMEN GENERAL DE ALCANCES — SHOUGANG HIERRO PERÚ",
-        f"{n_alc} Alcance(s)  |  {n_sub} Subproyecto(s)  |  {n_tip} Tipo(s) de Obra  |  {n_con} Contrato(s)  |  Corte: {corte_gen} ({fecha_gen})",
-        PALETA_GLOBAL,
-    ))
-    elements.append(Spacer(1, 6))
-    elements.append(_bloque_kpis(df_glob, df_docs, PALETA_GLOBAL))
-    elements.append(Spacer(1, 6))
-    elements.append(Paragraph("RESUMEN CONSOLIDADO POR ALCANCE", _st_seccion(PALETA_GLOBAL)))
-    elements.append(_tabla_agrupada(df_glob, df_docs, "ALCANCE", PALETA_GLOBAL, col_hijo="SUBPROYECTO", etiqueta_hijo="SUBPROY."))
-    elements.append(Spacer(1, 8))
-    elements.append(Paragraph("DESGLOSE DE SUBPROYECTOS, TIPOS DE OBRA Y CONTRATOS", _st_seccion(PALETA_GLOBAL)))
-    elements.append(_tabla_desglose_portada(df_glob, df_docs, mapa_paletas_alc))
-
-    # 1. ALCANCE -> 2. SUBPROYECTO -> 3. TIPO DE OBRA -> 4. CONTRATO
-    for alc in alcances_ordenados:
-        paleta = mapa_paletas_alc[alc]
-        st_sec_alc = _st_seccion(paleta)
-
-        df_a = _filtrar_res(df_glob, alc=alc)
-        df_docs_a = _filtrar_docs(df_docs, alc=alc)
-        n_sub_a = int(df_a["SUBPROYECTO"].nunique())
-        n_tip_a = int(df_a.groupby(["SUBPROYECTO", "TIPO DE OBRA"]).ngroups)
-        n_con_a = int(df_a.groupby(["SUBPROYECTO", "TIPO DE OBRA", "CONTRATO"]).ngroups)
-
-        if n_con_a == 1:
-            proy_u = str(df_a["SUBPROYECTO"].iloc[0])
-            tipo_u = str(df_a["TIPO DE OBRA"].iloc[0])
-            cont_u = str(df_a["CONTRATO"].iloc[0])
-            n_carp_u = int(df_a["CARPETA"].nunique())
-
-            elements.append(PageBreak())
-            elements.append(_bloque_encabezado(
-                f"ALCANCE  •  {alc}",
-                f"{proy_u}  —  {cont_u}",
-                f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
-                paleta,
-            ))
-            elements.append(Spacer(1, 6))
-            elements.append(_bloque_kpis(df_a, df_docs_a, paleta))
-            elements.append(Spacer(1, 6))
-            elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-            elements.append(_tabla_agrupada(df_a, df_docs_a, "CARPETA", paleta))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_revisiones_y_estado(df_a, df_docs_a, paleta))
-            continue
-
-        if n_sub_a > 1:
-            elements.append(PageBreak())
-            elements.append(_bloque_encabezado(
-                "ALCANCE",
-                alc,
-                f"Contiene: {n_sub_a} Subproyecto(s)  |  {n_tip_a} Tipo(s) de Obra  |  {n_con_a} Contrato(s)  |  Corte: {corte_gen}",
-                paleta,
-            ))
-            elements.append(Spacer(1, 6))
-            elements.append(_bloque_kpis(df_a, df_docs_a, paleta))
-            elements.append(Spacer(1, 6))
-            elements.append(Paragraph("RESUMEN CONSOLIDADO POR SUBPROYECTO", st_sec_alc))
-            elements.append(_tabla_agrupada(df_a, df_docs_a, "SUBPROYECTO", paleta, col_hijo="TIPO DE OBRA", etiqueta_hijo="TIPOS OBRA"))
-            elements.append(Spacer(1, 8))
-            elements.append(_bloque_revisiones_y_estado(df_a, df_docs_a, paleta))
-
-        for proy in sorted(df_a["SUBPROYECTO"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
-            df_p = _filtrar_res(df_a, proy=proy)
-            df_docs_p = _filtrar_docs(df_docs_a, proy=proy)
-            n_tip_p = int(df_p["TIPO DE OBRA"].nunique())
-            n_con_p = int(df_p.groupby(["TIPO DE OBRA", "CONTRATO"]).ngroups)
-
-            if n_con_p == 1:
-                tipo_u = str(df_p["TIPO DE OBRA"].iloc[0])
-                cont_u = str(df_p["CONTRATO"].iloc[0])
-                n_carp_u = int(df_p["CARPETA"].nunique())
-
-                elements.append(PageBreak())
-                elements.append(_bloque_encabezado(
-                    f"SUBPROYECTO  •  {alc}",
-                    f"{proy}  —  {cont_u}",
-                    f"Tipo de Obra: {tipo_u}  |  Contrato único  |  {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
-                    paleta,
-                ))
-                elements.append(Spacer(1, 6))
-                elements.append(_bloque_kpis(df_p, df_docs_p, paleta))
-                elements.append(Spacer(1, 6))
-                elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                elements.append(_tabla_agrupada(df_p, df_docs_p, "CARPETA", paleta))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_revisiones_y_estado(df_p, df_docs_p, paleta))
-                continue
-
-            if n_tip_p > 1:
-                elements.append(PageBreak())
-                elements.append(_bloque_encabezado(
-                    f"SUBPROYECTO  •  {alc}",
-                    proy,
-                    f"Contiene: {n_tip_p} Tipo(s) de Obra  |  {n_con_p} Contrato(s)  |  Corte: {corte_gen}",
-                    paleta,
-                ))
-                elements.append(Spacer(1, 6))
-                elements.append(_bloque_kpis(df_p, df_docs_p, paleta))
-                elements.append(Spacer(1, 6))
-                elements.append(Paragraph("RESUMEN CONSOLIDADO POR TIPO DE OBRA", st_sec_alc))
-                elements.append(_tabla_agrupada(df_p, df_docs_p, "TIPO DE OBRA", paleta, col_hijo="CONTRATO", etiqueta_hijo="CONTRATOS"))
-                elements.append(Spacer(1, 8))
-                elements.append(_bloque_revisiones_y_estado(df_p, df_docs_p, paleta))
-
-            for tipo in sorted(df_p["TIPO DE OBRA"].dropna().unique().tolist(), key=lambda x: str(x).upper()):
-                df_to = _filtrar_res(df_p, tipo=tipo)
-                df_docs_to = _filtrar_docs(df_docs_p, tipo=tipo)
-                contratos_tipo = sorted(df_to["CONTRATO"].dropna().unique().tolist(), key=lambda x: str(x).upper())
-                n_con_t = len(contratos_tipo)
-
-                if n_con_t == 1:
-                    cont_unico = contratos_tipo[0]
-                    n_carp_u = int(df_to["CARPETA"].nunique())
-
-                    elements.append(PageBreak())
-                    elements.append(_bloque_encabezado(
-                        f"TIPO DE OBRA  •  {alc}  >  {proy}",
-                        f"{tipo}  —  {cont_unico}",
-                        f"Contrato único  |  Contiene: {n_carp_u} Carpeta(s)  |  Corte: {corte_gen}",
-                        paleta,
-                    ))
-                    elements.append(Spacer(1, 6))
-                    elements.append(_bloque_kpis(df_to, df_docs_to, paleta))
-                    elements.append(Spacer(1, 6))
-                    elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                    elements.append(_tabla_agrupada(df_to, df_docs_to, "CARPETA", paleta))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_revisiones_y_estado(df_to, df_docs_to, paleta))
-                else:
-                    elements.append(PageBreak())
-                    elements.append(_bloque_encabezado(
-                        f"TIPO DE OBRA  •  {alc}  >  {proy}",
-                        tipo,
-                        f"Contiene: {n_con_t} Contrato(s)  |  Corte: {corte_gen}",
-                        paleta,
-                    ))
-                    elements.append(Spacer(1, 6))
-                    elements.append(_bloque_kpis(df_to, df_docs_to, paleta))
-                    elements.append(Spacer(1, 6))
-                    elements.append(Paragraph("RESUMEN CONSOLIDADO POR CONTRATO", st_sec_alc))
-                    elements.append(_tabla_agrupada(df_to, df_docs_to, "CONTRATO", paleta, col_hijo="CARPETA", etiqueta_hijo="CARPETAS"))
-                    elements.append(Spacer(1, 8))
-                    elements.append(_bloque_revisiones_y_estado(df_to, df_docs_to, paleta))
-
-                    for cont in contratos_tipo:
-                        df_ct = _filtrar_res(df_to, cont=cont)
-                        df_docs_ct = _filtrar_docs(df_docs_to, cont=cont)
-                        n_carp_c = int(df_ct["CARPETA"].nunique())
-
-                        elements.append(PageBreak())
-                        elements.append(_bloque_encabezado(
-                            f"DETALLE DE CONTRATO  •  {alc}  >  {proy}  >  {tipo}",
-                            cont,
-                            f"Contiene: {n_carp_c} Carpeta(s)  |  Corte: {corte_gen}",
-                            paleta,
-                        ))
-                        elements.append(Spacer(1, 6))
-                        elements.append(_bloque_kpis(df_ct, df_docs_ct, paleta))
-                        elements.append(Spacer(1, 6))
-                        elements.append(Paragraph("RESUMEN POR CARPETA DEL CONTRATO", st_sec_alc))
-                        elements.append(_tabla_agrupada(df_ct, df_docs_ct, "CARPETA", paleta))
-                        elements.append(Spacer(1, 8))
-                        elements.append(_bloque_revisiones_y_estado(df_ct, df_docs_ct, paleta))
-
-    doc.build(elements, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
-    buf.seek(0)
-    return buf.getvalue()
-
-
 def _render_modo_administrador():
     st.subheader("🔐 Modo Administrador — Estructura y Reportes Diarios")
 
@@ -1859,11 +1331,17 @@ def _render_vista_carpeta(
     metadata_base: dict,
     cantidad_entregables: int = 0,
     entregables_por_carpeta: dict | None = None,
+    es_cierre_documental: bool = False,
 ):
     if diag_carp:
         st.caption(f"Fuente: {diag_carp}")
 
-    res_k = construir_resumen_carpeta(df_t, col_pendiente, cantidad_entregables=cantidad_entregables)
+    res_k = construir_resumen_carpeta(
+        df_t,
+        col_pendiente,
+        cantidad_entregables=cantidad_entregables,
+        es_cierre_documental=es_cierre_documental,
+    )
     no_rec = res_k["NO RECIBIDOS"]
 
     k1, k2, k3, k4, k5, k6, k7 = st.columns(7)
@@ -1875,10 +1353,10 @@ def _render_vista_carpeta(
     k6.metric("📊 Avance Doc.", f"{res_k['AVANCE DOC. (%)']:.1f}%", help="Cerrados / (Total - Anulados)")
     k7.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | No recibidos: 0% | Anulado: N/A")
 
-    if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos"):
+    if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos", "Sin recibidos"):
         st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
 
-    ent_map_local = entregables_por_carpeta or ({nombre_carpeta: cantidad_entregables} if cantidad_entregables > 0 else {})
+    ent_map_local = entregables_por_carpeta or ({nombre_carpeta: res_k["TOTAL"] - res_k["ANULADOS"]} if no_rec > 0 else {})
     df_rev_res = construir_resumen_avance_revisiones(
         df_t,
         col_pendiente,
@@ -2007,7 +1485,10 @@ def _render_vista_carpeta(
 
     st.caption(f"Mostrando **{len(df_filtrado)}** de **{len(df_c_u)}** documentos recibidos en `{nombre_carpeta}`")
     if df_filtrado.empty:
-        st.warning("No hay registros recibidos para mostrar en esta carpeta con el filtro o corte actual.")
+        if no_rec > 0:
+            st.info(f"📭 Carpeta sin documentos cargados aún en ACC: **NO RECIBIDOS = {no_rec}** (0.0% avance).")
+        else:
+            st.warning("No hay registros recibidos para mostrar en esta carpeta con el filtro o corte actual.")
     else:
         df_display, col_cfg = preparar_df_con_links(df_filtrado, df_t)
         st.dataframe(
@@ -2169,7 +1650,6 @@ if modo_vista == "📁 Detalle de Contrato":
         nombres_cierre = [k for k, g in grupos_carpetas.items() if g == "CIERRE DOCUMENTAL"]
         nombres_todas = list(datos_vista.keys())
 
-        # Solo muestra pestaña consolidada "Cierre Documental" si hay 2 o más carpetas de cierre
         mostrar_tab_cierre_consolidado = len(nombres_cierre) > 1
 
         etiquetas_tabs = ["📂 Todas las Carpetas"]
@@ -2195,15 +1675,22 @@ if modo_vista == "📁 Detalle de Contrato":
                 filas_res_carp_contrato = []
                 total_entregables_sel = 0
                 ent_map_sel = {}
+
                 for nom_c in carpetas_sel_todas:
                     df_vi = normalizar_columnas_mayusculas(datos_vista[nom_c])
                     df_ti = normalizar_columnas_mayusculas(datos_completos.get(nom_c, df_vi))
                     if not df_ti.empty and "CARPETA" not in df_ti.columns:
                         df_ti["CARPETA"] = nom_c
+                    es_cie_c = (grupos_carpetas.get(nom_c, "OPERATIVA") == "CIERRE DOCUMENTAL")
                     cant_ent_c = entregables_carpetas.get(nom_c, 0)
-                    if cant_ent_c > 0:
-                        ent_map_sel[nom_c] = cant_ent_c
-                    rk_c = construir_resumen_carpeta(df_ti, col_pendiente, cantidad_entregables=cant_ent_c)
+                    rk_c = construir_resumen_carpeta(
+                        df_ti,
+                        col_pendiente,
+                        cantidad_entregables=cant_ent_c,
+                        es_cierre_documental=es_cie_c,
+                    )
+                    if rk_c["NO RECIBIDOS"] > 0:
+                        ent_map_sel[nom_c] = rk_c["TOTAL"] - rk_c["ANULADOS"]
                     total_entregables_sel += (rk_c["TOTAL"] - rk_c["ANULADOS"])
 
                     filas_res_carp_contrato.append({
@@ -2218,11 +1705,12 @@ if modo_vista == "📁 Detalle de Contrato":
                     if not df_ti.empty:
                         dfs_t_all.append(df_ti)
 
-                df_res_por_carp = pd.DataFrame(filas_res_carp_contrato)
+                df_res_por_carp_raw = pd.DataFrame(filas_res_carp_contrato)
+                df_res_por_carp = construir_tabla_por_apartado_con_subtotales(df_res_por_carp_raw)
                 if not df_res_por_carp.empty:
-                    with st.expander("📊 Avance y Resumen por Carpeta del Contrato", expanded=True):
+                    with st.expander("📊 Desglose por Apartado, Avance y Total General", expanded=True):
                         st.dataframe(
-                            df_res_por_carp,
+                            _estilo_filas_subtotales_y_estado(df_res_por_carp, col_pendiente),
                             width="stretch",
                             hide_index=True,
                             column_config=obtener_config_columnas_porcentaje(df_res_por_carp),
@@ -2254,9 +1742,14 @@ if modo_vista == "📁 Detalle de Contrato":
                     if not df_ti.empty and "CARPETA" not in df_ti.columns:
                         df_ti["CARPETA"] = nom_c
                     cant_ent_c = entregables_carpetas.get(nom_c, 0)
-                    if cant_ent_c > 0:
-                        ent_map_cierre[nom_c] = cant_ent_c
-                    rk_c = construir_resumen_carpeta(df_ti, col_pendiente, cantidad_entregables=cant_ent_c)
+                    rk_c = construir_resumen_carpeta(
+                        df_ti,
+                        col_pendiente,
+                        cantidad_entregables=cant_ent_c,
+                        es_cierre_documental=True,
+                    )
+                    if rk_c["NO RECIBIDOS"] > 0:
+                        ent_map_cierre[nom_c] = rk_c["TOTAL"] - rk_c["ANULADOS"]
                     total_ent_cierre += (rk_c["TOTAL"] - rk_c["ANULADOS"])
                     if not df_vi.empty:
                         if "CARPETA" not in df_vi.columns:
@@ -2276,6 +1769,7 @@ if modo_vista == "📁 Detalle de Contrato":
                     metadata_base=metadata_base,
                     cantidad_entregables=total_ent_cierre,
                     entregables_por_carpeta=ent_map_cierre,
+                    es_cierre_documental=True,
                 )
             idx_tab += 1
 
@@ -2293,6 +1787,7 @@ if modo_vista == "📁 Detalle de Contrato":
                     contrato_sel=contrato_sel,
                     metadata_base=metadata_base,
                     cantidad_entregables=entregables_carpetas.get(nombre_carpeta, 0),
+                    es_cierre_documental=(grupos_carpetas.get(nombre_carpeta, "OPERATIVA") == "CIERRE DOCUMENTAL"),
                 )
             idx_tab += 1
 
@@ -2364,21 +1859,29 @@ elif modo_vista == "🗂️ Consolidado":
                 )
                 cp = res_c.get("col_pendiente", "PENDIENTE POR")
                 ents_c = res_c.get("entregables_carpetas", {})
+                grps_c = res_c.get("grupos_carpetas", {})
                 for carp_nom, df_full in res_c.get("datos_completos", {}).items():
                     df_full_u = normalizar_columnas_mayusculas(df_full) if df_full is not None else pd.DataFrame()
                     if not df_full_u.empty:
                         df_full_u["CARPETA"] = carp_nom
                         dfs_todos_cons.append(df_full_u)
+                    es_cie_c = (grps_c.get(carp_nom, "OPERATIVA") == "CIERRE DOCUMENTAL")
                     cant_ec = ents_c.get(carp_nom, 0)
-                    if cant_ec > 0:
-                        ent_map_cons[carp_nom] = ent_map_cons.get(carp_nom, 0) + cant_ec
-                    rk = construir_resumen_carpeta(df_full_u, cp, cantidad_entregables=cant_ec)
+                    rk = construir_resumen_carpeta(
+                        df_full_u,
+                        cp,
+                        cantidad_entregables=cant_ec,
+                        es_cierre_documental=es_cie_c,
+                    )
                     total_norec_cons += rk["NO RECIBIDOS"]
+                    if rk["NO RECIBIDOS"] > 0:
+                        ent_map_cons[carp_nom] = ent_map_cons.get(carp_nom, 0) + (rk["TOTAL"] - rk["ANULADOS"])
                     meta_fila = {
                         "ALCANCE": c_ctx["_alcance"],
                         "SUBPROYECTO": c_ctx["_subproyecto"],
                         "TIPO DE OBRA": c_ctx["_tipo_obra"],
                         "CONTRATO": c_nom,
+                        "APARTADO": grps_c.get(carp_nom, "OPERATIVA"),
                         "CARPETA": carp_nom,
                     }
                     filas_detalle.append({**meta_fila, **rk})
@@ -2405,7 +1908,7 @@ elif modo_vista == "🗂️ Consolidado":
             df_todos_comb = pd.concat(dfs_todos_cons, ignore_index=True) if dfs_todos_cons else pd.DataFrame()
             st.session_state["consolidado_resultado"] = {
                 "df_agrupado": pd.DataFrame(filas_agrupadas),
-                "df_detalle": pd.DataFrame(filas_detalle),
+                "df_detalle": construir_tabla_por_apartado_con_subtotales(pd.DataFrame(filas_detalle)),
                 "df_revisiones": construir_resumen_avance_revisiones(
                     df_todos_comb,
                     no_recibidos_extra=total_norec_cons,
@@ -2494,10 +1997,10 @@ elif modo_vista == "🗂️ Consolidado":
             column_config=obtener_config_columnas_porcentaje(df_agrupado),
         )
 
-        if agrup_actual != "CARPETA" and not df_detalle.empty:
-            with st.expander("📂 Ver desglose completo por carpeta", expanded=False):
+        if not df_detalle.empty:
+            with st.expander("📂 Ver desglose por Apartado y Carpeta", expanded=False):
                 st.dataframe(
-                    df_detalle,
+                    _estilo_filas_subtotales_y_estado(df_detalle, col_pendiente),
                     width="stretch",
                     hide_index=True,
                     column_config=obtener_config_columnas_porcentaje(df_detalle),
@@ -2527,7 +2030,7 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v7"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v8"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -2573,7 +2076,12 @@ elif modo_vista == "🌐 Reporte Global":
                 df_doc_meta["CARPETA"] = item_c["carpeta"]
                 dfs_glob_all.append(df_doc_meta)
 
-            rk = construir_resumen_carpeta(df_full, cp, cantidad_entregables=item_c["cantidad_entregables"])
+            rk = construir_resumen_carpeta(
+                df_full,
+                cp,
+                cantidad_entregables=item_c["cantidad_entregables"],
+                es_cierre_documental=(item_c["grupo_carpeta"] == "CIERRE DOCUMENTAL"),
+            )
             filas_glob.append({
                 "ALCANCE": item_c["alcance"],
                 "SUBPROYECTO": item_c["subproyecto"],
