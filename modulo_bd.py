@@ -103,7 +103,6 @@ def _limpiar_valor(val):
 
 
 def limpiar_carpeta_corte_bd(periodo_corte: str, contrato: str, carpeta: str = None):
-    """Elimina registros previos antes de reescribir cuando cambia longitud_maxima."""
     if not bd_disponible():
         return
     inicializar_bd()
@@ -123,7 +122,6 @@ def limpiar_carpeta_corte_bd(periodo_corte: str, contrato: str, carpeta: str = N
 
 
 def depurar_cortes_antiguos_bd(dias_retencion: int = 30) -> int:
-    """Elimina cortes de Supabase con más de `dias_retencion` días."""
     if not bd_disponible():
         return 0
     inicializar_bd()
