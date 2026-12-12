@@ -418,13 +418,14 @@ def construir_resumen_avance_revisiones(
     col_pendiente: str = "PENDIENTE POR",
     no_recibidos_extra: int = 0,
     entregables_por_carpeta: dict | None = None,
+    apartados_por_carpeta: dict | None = None,
 ) -> pd.DataFrame:
     """
-    Genera el cuadro resumen de avance físico por revisiones DESGLOSADO POR CARPETA:
-    - Literal (65%), Numérica Abierta (95%), Numérica Cerrada (100%),
-      No Recibidos (0%), Base Válida, Avance Físico (%) y Excluidos (N/A).
+    Genera el cuadro resumen de avance físico por revisiones SUBDIVIDIDO POR APARTADO
+    y desglosado por carpeta, con SUBTOTAL por apartado y TOTAL GENERAL.
     """
     columnas = [
+        "APARTADO",
         "CARPETA",
         "LITERAL (65%)",
         "NUM. ABIERTA (95%)",
@@ -435,6 +436,7 @@ def construir_resumen_avance_revisiones(
         "EXCLUIDOS (N/A)",
     ]
     ent_map = entregables_por_carpeta or {}
+    ap_map = apartados_por_carpeta or {}
 
     if (df_full is None or df_full.empty) and not ent_map and int(no_recibidos_extra or 0) == 0:
         return pd.DataFrame(columns=columnas)
@@ -451,79 +453,132 @@ def construir_resumen_avance_revisiones(
             .str.strip()
             .replace({"": "General", "nan": "General", "None": "General"})
         )
+        if "APARTADO" not in df_calc.columns:
+            df_calc["APARTADO"] = df_calc["CARPETA"].map(lambda c: ap_map.get(c, "OPERATIVA"))
+        df_calc["APARTADO"] = (
+            df_calc["APARTADO"]
+            .fillna("OPERATIVA")
+            .astype(str)
+            .str.strip()
+            .replace({"": "OPERATIVA", "nan": "OPERATIVA", "None": "OPERATIVA"})
+        )
 
-    carpetas_ordenadas = []
+    pares_ordenados = []
     if not df_calc.empty:
-        for c in df_calc["CARPETA"].unique():
-            if c not in carpetas_ordenadas:
-                carpetas_ordenadas.append(c)
-    for c in ent_map.keys():
-        if c not in carpetas_ordenadas:
-            carpetas_ordenadas.append(c)
+        for _, r_d in df_calc[["APARTADO", "CARPETA"]].drop_duplicates().iterrows():
+            par = (str(r_d["APARTADO"]).strip() or "OPERATIVA", str(r_d["CARPETA"]).strip() or "General")
+            if par not in pares_ordenados:
+                pares_ordenados.append(par)
 
-    if not carpetas_ordenadas:
-        carpetas_ordenadas = ["General"]
+    for c_key, c_ent in ent_map.items():
+        if int(c_ent or 0) > 0:
+            ap_k = str(ap_map.get(c_key, "CIERRE DOCUMENTAL")).strip() or "CIERRE DOCUMENTAL"
+            par = (ap_k, str(c_key).strip())
+            if par not in pares_ordenados:
+                pares_ordenados.append(par)
 
-    filas = []
-    tot_lit = tot_na = tot_nc = tot_nrec = tot_base = tot_excl = 0
-    suma_pesos_global = 0.0
+    if not pares_ordenados:
+        pares_ordenados = [("OPERATIVA", "General")]
 
-    for carp in carpetas_ordenadas:
-        sub = df_calc[df_calc["CARPETA"] == carp] if not df_calc.empty else pd.DataFrame()
-        if not sub.empty:
-            av_s = pd.to_numeric(sub["AVANCE_FISICO"], errors="coerce")
-            n_excl = int(av_s.isna().sum())
-            av_val = av_s.dropna()
-        else:
-            n_excl = 0
-            av_val = pd.Series(dtype=float)
+    apartados_unicos = []
+    for ap_k, _ in pares_ordenados:
+        if ap_k not in apartados_unicos:
+            apartados_unicos.append(ap_k)
 
-        c_lit = int((av_val == 65.0).sum())
-        c_na = int((av_val == 95.0).sum())
-        c_nc = int((av_val == 100.0).sum())
+    filas_salida = []
+    tot_g_lit = tot_g_na = tot_g_nc = tot_g_nrec = tot_g_base = tot_g_excl = 0
+    suma_g_pesos = 0.0
 
-        cant_esp = int(ent_map.get(carp, 0) or 0)
-        if cant_esp > 0:
-            c_nrec = max(0, cant_esp - len(av_val))
-        elif len(carpetas_ordenadas) == 1 and int(no_recibidos_extra or 0) > 0:
-            c_nrec = int(no_recibidos_extra)
-        else:
-            c_nrec = 0
+    for ap_k in apartados_unicos:
+        carpetas_ap = [c_k for a_k, c_k in pares_ordenados if a_k == ap_k]
+        sub_lit = sub_na = sub_nc = sub_nrec = sub_base = sub_excl = 0
+        suma_ap_pesos = 0.0
+        filas_ap = []
 
-        base_c = len(av_val) + c_nrec
-        suma_c = float(av_val.sum())
-        av_c = round(suma_c / base_c, 1) if base_c > 0 else 0.0
+        for idx_c, carp in enumerate(carpetas_ap):
+            if not df_calc.empty:
+                sub = df_calc[(df_calc["APARTADO"] == ap_k) & (df_calc["CARPETA"] == carp)]
+            else:
+                sub = pd.DataFrame()
 
-        filas.append({
-            "CARPETA": carp,
-            "LITERAL (65%)": c_lit,
-            "NUM. ABIERTA (95%)": c_na,
-            "NUM. CERRADA (100%)": c_nc,
-            "NO RECIBIDOS (0%)": c_nrec,
-            "BASE VÁLIDA": base_c,
-            "AVANCE FÍSICO (%)": av_c,
-            "EXCLUIDOS (N/A)": n_excl,
+            if not sub.empty:
+                av_s = pd.to_numeric(sub["AVANCE_FISICO"], errors="coerce")
+                n_excl = int(av_s.isna().sum())
+                av_val = av_s.dropna()
+            else:
+                n_excl = 0
+                av_val = pd.Series(dtype=float)
+
+            c_lit = int((av_val == 65.0).sum())
+            c_na = int((av_val == 95.0).sum())
+            c_nc = int((av_val == 100.0).sum())
+
+            cant_esp = int(ent_map.get(carp, 0) or 0)
+            if cant_esp > 0:
+                c_nrec = max(0, cant_esp - len(av_val))
+            elif len(pares_ordenados) == 1 and int(no_recibidos_extra or 0) > 0:
+                c_nrec = int(no_recibidos_extra)
+            else:
+                c_nrec = 0
+
+            base_c = len(av_val) + c_nrec
+            suma_c = float(av_val.sum())
+            av_c = round(suma_c / base_c, 1) if base_c > 0 else 0.0
+
+            filas_ap.append({
+                "APARTADO": ap_k if idx_c == 0 else "",
+                "CARPETA": carp,
+                "LITERAL (65%)": c_lit,
+                "NUM. ABIERTA (95%)": c_na,
+                "NUM. CERRADA (100%)": c_nc,
+                "NO RECIBIDOS (0%)": c_nrec,
+                "BASE VÁLIDA": base_c,
+                "AVANCE FÍSICO (%)": av_c,
+                "EXCLUIDOS (N/A)": n_excl,
+            })
+
+            sub_lit += c_lit
+            sub_na += c_na
+            sub_nc += c_nc
+            sub_nrec += c_nrec
+            sub_base += base_c
+            sub_excl += n_excl
+            suma_ap_pesos += suma_c
+
+        av_ap = round(suma_ap_pesos / sub_base, 1) if sub_base > 0 else 0.0
+        filas_salida.extend(filas_ap)
+        filas_salida.append({
+            "APARTADO": ap_k,
+            "CARPETA": f"SUBTOTAL — {ap_k}",
+            "LITERAL (65%)": sub_lit,
+            "NUM. ABIERTA (95%)": sub_na,
+            "NUM. CERRADA (100%)": sub_nc,
+            "NO RECIBIDOS (0%)": sub_nrec,
+            "BASE VÁLIDA": sub_base,
+            "AVANCE FÍSICO (%)": av_ap,
+            "EXCLUIDOS (N/A)": sub_excl,
         })
 
-        tot_lit += c_lit
-        tot_na += c_na
-        tot_nc += c_nc
-        tot_nrec += c_nrec
-        tot_base += base_c
-        tot_excl += n_excl
-        suma_pesos_global += suma_c
+        tot_g_lit += sub_lit
+        tot_g_na += sub_na
+        tot_g_nc += sub_nc
+        tot_g_nrec += sub_nrec
+        tot_g_base += sub_base
+        tot_g_excl += sub_excl
+        suma_g_pesos += suma_ap_pesos
 
-    if len(filas) > 1:
-        av_global = round(suma_pesos_global / tot_base, 1) if tot_base > 0 else 0.0
-        filas.append({
+    if len(apartados_unicos) > 1 or len(filas_salida) > 2:
+        av_tot_g = round(suma_g_pesos / tot_g_base, 1) if tot_g_base > 0 else 0.0
+        filas_salida.append({
+            "APARTADO": "",
             "CARPETA": "TOTAL GENERAL",
-            "LITERAL (65%)": tot_lit,
-            "NUM. ABIERTA (95%)": tot_na,
-            "NUM. CERRADA (100%)": tot_nc,
-            "NO RECIBIDOS (0%)": tot_nrec,
-            "BASE VÁLIDA": tot_base,
-            "AVANCE FÍSICO (%)": av_global,
-            "EXCLUIDOS (N/A)": tot_excl,
+            "LITERAL (65%)": tot_g_lit,
+            "NUM. ABIERTA (95%)": tot_g_na,
+            "NUM. CERRADA (100%)": tot_g_nc,
+            "NO RECIBIDOS (0%)": tot_g_nrec,
+            "BASE VÁLIDA": tot_g_base,
+            "AVANCE FÍSICO (%)": av_tot_g,
+            "EXCLUIDOS (N/A)": tot_g_excl,
         })
 
-    return pd.DataFrame(filas)
+    return pd.DataFrame(filas_salida)
