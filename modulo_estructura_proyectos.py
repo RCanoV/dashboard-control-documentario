@@ -9,13 +9,14 @@ RUTA_ESTRUCTURA = "estructura_proyectos.json"
 
 
 def _sincronizar_estructura_en_memoria(nueva_estructura: dict):
-    """Actualiza ESTRUCTURA_PROYECTOS in-place y limpia cachés/estados dependientes."""
+    """Actualiza ESTRUCTURA_PROYECTOS in-place y fuerza recarga limpia en el dashboard."""
     if isinstance(nueva_estructura, dict):
         ESTRUCTURA_PROYECTOS.clear()
         ESTRUCTURA_PROYECTOS.update(nueva_estructura)
 
     st.cache_data.clear()
     st.session_state["version_cache"] = st.session_state.get("version_cache", 0) + 1
+    st.session_state["forzar_reescaneo_estructura"] = True
     st.session_state.pop("reporte_global_corte", None)
     st.session_state.pop("reporte_global_df", None)
     st.session_state.pop("reporte_global_estados_df", None)
@@ -44,7 +45,6 @@ def _get_headers():
 
 
 def cargar_estructura_github(estructura_respaldo: dict):
-    """Carga la estructura desde GitHub; si aún no existe o está vacía, usa la de respaldo."""
     token = _obtener_github_token()
     if not token:
         return estructura_respaldo, None
@@ -84,12 +84,43 @@ def guardar_estructura_github(estructura_dict: dict, sha=None):
         json.dumps(estructura_dict, indent=4, ensure_ascii=False).encode("utf-8")
     ).decode("utf-8")
     payload = {
-        "message": "Actualización completa de Estructura de Proyectos desde Streamlit",
+        "message": "Actualización de Estructura de Proyectos desde Streamlit",
         "content": contenido_b64,
     }
     if sha:
         payload["sha"] = sha
     return requests.put(url, headers=_get_headers(), json=payload, timeout=25)
+
+
+def _normalizar_df_carpetas_editor(lista_raw: list, default_vacio: bool = True) -> pd.DataFrame:
+    if not isinstance(lista_raw, list):
+        lista_raw = []
+    if lista_raw:
+        df = pd.DataFrame(lista_raw)
+    elif default_vacio:
+        df = pd.DataFrame([{"nombre": "", "url": "", "longitud_maxima": 10}])
+    else:
+        df = pd.DataFrame(columns=["nombre", "url", "longitud_maxima"])
+
+    for col_req, default_val in [("nombre", ""), ("url", ""), ("longitud_maxima", 10)]:
+        if col_req not in df.columns:
+            df[col_req] = default_val
+    return df[["nombre", "url", "longitud_maxima"]]
+
+
+def _extraer_lista_carpetas_de_editor(df_edit: pd.DataFrame) -> list[dict]:
+    salida = []
+    for _, row in df_edit.iterrows():
+        c_nom = str(row.get("nombre", "")).strip()
+        c_url = str(row.get("url", "")).strip()
+        c_len = row.get("longitud_maxima", 10)
+        if c_nom and c_url and c_nom.lower() != "nan" and c_url.lower() != "nan":
+            salida.append({
+                "nombre": c_nom,
+                "url": c_url,
+                "longitud_maxima": int(c_len) if pd.notna(c_len) and int(c_len) > 0 else 10,
+            })
+    return salida
 
 
 def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
@@ -106,7 +137,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
         st.session_state["modo_editar_nombres"] = False
 
     # ====================================================================
-    # 1. UBICACIÓN EN LA JERARQUÍA (Fuera del form para actualización en vivo)
+    # 1. UBICACIÓN EN LA JERARQUÍA
     # ====================================================================
     st.subheader("1. Selecciona o crea la ubicación en la jerarquía")
     c1, c2 = st.columns(2)
@@ -138,7 +169,6 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
         cont_sel = st.selectbox("4. Contrato / Componente:", contratos)
         cont_final = st.text_input("Nombre del nuevo Contrato / Componente:") if cont_sel == "➕ Nuevo Contrato / Componente" else cont_sel
 
-    # --- BOTONES DE EDITAR NOMBRES Y CANCELAR ---
     existe_alc = alc_sel != "➕ Nuevo Tipo de Alcance" and alcance_final in estructura_actual
     existe_sub = existe_alc and sub_sel != "➕ Nuevo Subproyecto" and sub_final in subs_dict
     existe_obra = existe_sub and obra_sel != "➕ Nuevo Tipo de Obra" and obra_final in sub_data
@@ -147,11 +177,11 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     if existe_alc:
         btn_e1, btn_e2, _ = st.columns([1.3, 1, 3])
         with btn_e1:
-            if st.button("✏️ Editar nombres", use_container_width=True):
+            if st.button("✏️ Editar nombres", width="stretch"):
                 st.session_state["modo_editar_nombres"] = True
         with btn_e2:
             if st.session_state["modo_editar_nombres"]:
-                if st.button("❌ Cancelar", key="btn_cancelar_top", use_container_width=True):
+                if st.button("❌ Cancelar", key="btn_cancelar_top", width="stretch"):
                     st.session_state["modo_editar_nombres"] = False
                     st.rerun()
 
@@ -180,9 +210,9 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
 
             fg1, fg2 = st.columns(2)
             with fg1:
-                btn_guardar_nom = st.form_submit_button("💾 Guardar nombres", type="primary", use_container_width=True)
+                btn_guardar_nom = st.form_submit_button("💾 Guardar nombres", type="primary", width="stretch")
             with fg2:
-                btn_cancelar_nom = st.form_submit_button("❌ Cancelar", use_container_width=True)
+                btn_cancelar_nom = st.form_submit_button("❌ Cancelar", width="stretch")
 
             if btn_cancelar_nom:
                 st.session_state["modo_editar_nombres"] = False
@@ -286,7 +316,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     df_campos_edit = st.data_editor(
         df_campos_init,
         num_rows="dynamic",
-        use_container_width=True,
+        width="stretch",
         key=f"editor_campos_{sub_final}",
     )
 
@@ -305,7 +335,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     st.markdown("---")
 
     # ====================================================================
-    # 3. DATOS DEL CONTRATO, RUTA LOCAL, CARPETAS Y URLS EXCLUIDAS
+    # 3. DATOS GENERALES DEL CONTRATO
     # ====================================================================
     st.subheader("3. Datos Generales del Contrato")
 
@@ -334,38 +364,70 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
             empresa_2 = st.text_input("Nombre Empresa 2 (Tripartito):", value=str(info_cont.get("nombre_empresa_2", "")))
 
     st.markdown("---")
+
+    # ====================================================================
+    # 4. LINKS DE CARPETAS OPERATIVAS (`carpetas_config`)
+    # ====================================================================
     st.subheader("4. Links de Carpetas a Buscar (`carpetas_config`)")
-    st.caption("Agrega o edita cada carpeta del contrato con su URL de Autodesk ACC y la longitud máxima de subcarpeta.")
+    st.caption("Agrega o edita cada carpeta operativa del contrato con su URL de Autodesk ACC y la longitud máxima de subcarpeta.")
 
-    carpetas_existentes = info_cont.get("carpetas_config", [])
-    if not isinstance(carpetas_existentes, list):
-        carpetas_existentes = []
-
-    df_carpetas_init = (
-        pd.DataFrame(carpetas_existentes)
-        if carpetas_existentes
-        else pd.DataFrame([{"nombre": "Construccion", "url": "", "longitud_maxima": 10}])
+    df_carpetas_init = _normalizar_df_carpetas_editor(
+        info_cont.get("carpetas_config", []),
+        default_vacio=True,
     )
-    for col_req, default_val in [("nombre", ""), ("url", ""), ("longitud_maxima", 10)]:
-        if col_req not in df_carpetas_init.columns:
-            df_carpetas_init[col_req] = default_val
-    df_carpetas_init = df_carpetas_init[["nombre", "url", "longitud_maxima"]]
+    if df_carpetas_init["nombre"].iloc[0] == "" and not info_cont.get("carpetas_config"):
+        df_carpetas_init.at[0, "nombre"] = "Construccion"
 
     df_carpetas_edit = st.data_editor(
         df_carpetas_init,
         num_rows="dynamic",
-        use_container_width=True,
+        width="stretch",
         column_config={
             "nombre": st.column_config.TextColumn("Nombre Carpeta / Pestaña", required=True),
             "url": st.column_config.TextColumn("URL de Autodesk ACC", width="large", required=True),
             "longitud_maxima": st.column_config.NumberColumn(
-                "Longitud Máx.", min_value=1, max_value=250, step=1, default=50
+                "Longitud Máx.", min_value=1, max_value=250, step=1, default=10
             ),
         },
         key=f"editor_carpetas_{cont_final}",
     )
 
-    st.subheader("5. URLs Excluidas")
+    st.markdown("---")
+
+    # ====================================================================
+    # 5. CIERRE DOCUMENTAL (`carpetas_cierre`)
+    # ====================================================================
+    st.subheader("5. CIERRE DOCUMENTAL (`carpetas_cierre`)")
+    st.caption(
+        "Inserta las carpetas específicas de **Cierre Documental** (Dossier, Planos As-Built finales, Certificados, etc.) "
+        "con su título, URL de Autodesk ACC y longitud máxima de subcarpeta."
+    )
+
+    df_cierre_init = _normalizar_df_carpetas_editor(
+        info_cont.get("carpetas_cierre", []),
+        default_vacio=False,
+    )
+
+    df_cierre_edit = st.data_editor(
+        df_cierre_init,
+        num_rows="dynamic",
+        width="stretch",
+        column_config={
+            "nombre": st.column_config.TextColumn("Título / Carpeta Cierre Documental", required=True),
+            "url": st.column_config.TextColumn("URL de Autodesk ACC (Cierre)", width="large", required=True),
+            "longitud_maxima": st.column_config.NumberColumn(
+                "Longitud Máx.", min_value=1, max_value=250, step=1, default=30
+            ),
+        },
+        key=f"editor_cierre_{cont_final}",
+    )
+
+    st.markdown("---")
+
+    # ====================================================================
+    # 6. URLS EXCLUIDAS
+    # ====================================================================
+    st.subheader("6. URLs Excluidas")
     urls_excl_raw = info_cont.get("urls_excluidas", [])
     if not isinstance(urls_excl_raw, list):
         urls_excl_raw = []
@@ -378,11 +440,11 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
     st.markdown("---")
 
     # ====================================================================
-    # 4. BOTONES DE GUARDADO, CANCELAR Y ELIMINACIÓN
+    # 7. BOTONES DE GUARDADO, CANCELAR Y ELIMINACIÓN
     # ====================================================================
     b1, b2, b3 = st.columns([2, 1, 1])
     with b1:
-        if st.button("💾 Guardar Configuración en GitHub", type="primary", use_container_width=True):
+        if st.button("💾 Guardar Configuración en GitHub", type="primary", width="stretch"):
             if not all([alcance_final.strip(), sub_final.strip(), obra_final.strip(), cont_final.strip()]):
                 st.warning("Completa los 4 niveles de la jerarquía (Alcance, Subproyecto, Tipo de Obra y Contrato).")
             else:
@@ -393,17 +455,8 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                     if k_id and v_nom and k_id.lower() != "nan":
                         nuevos_campos[k_id] = v_nom
 
-                nuevas_carpetas = []
-                for _, row in df_carpetas_edit.iterrows():
-                    c_nom = str(row.get("nombre", "")).strip()
-                    c_url = str(row.get("url", "")).strip()
-                    c_len = row.get("longitud_maxima", 10)
-                    if c_nom and c_url and c_nom.lower() != "nan" and c_url.lower() != "nan":
-                        nuevas_carpetas.append({
-                            "nombre": c_nom,
-                            "url": c_url,
-                            "longitud_maxima": int(c_len) if pd.notna(c_len) else 10,
-                        })
+                nuevas_carpetas = _extraer_lista_carpetas_de_editor(df_carpetas_edit)
+                nuevas_carpetas_cierre = _extraer_lista_carpetas_de_editor(df_cierre_edit)
 
                 datos_contrato = {
                     "nombre_proyecto": nombre_proy.strip(),
@@ -414,6 +467,7 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                     "ruta_guardado_local": ruta_guardado_local.strip(),
                     "urls_excluidas": [u.strip() for u in excluidas_txt.splitlines() if u.strip()],
                     "carpetas_config": nuevas_carpetas,
+                    "carpetas_cierre": nuevas_carpetas_cierre,
                 }
                 if tipo_contrato == "Tripartito":
                     datos_contrato["nombre_empresa_1"] = empresa_1.strip()
@@ -432,19 +486,22 @@ def mostrar_editor_estructura(estructura_actual: dict, sha_actual=None):
                 res = guardar_estructura_github(estructura_actual, sha_actual)
                 if res.status_code in [200, 201]:
                     _sincronizar_estructura_en_memoria(estructura_actual)
-                    st.success(f"✅ Contrato '{cont_final.strip()}' guardado en GitHub correctamente.")
+                    st.success(
+                        f"✅ Contrato '{cont_final.strip()}' guardado en GitHub. "
+                        "Usa '🔄 Actualizar Datos desde ACC' si cambiaste longitudes para refrescar Supabase."
+                    )
                     st.rerun()
                 else:
                     st.error(f"Error al guardar en GitHub: {res.text}")
 
     with b2:
-        if st.button("❌ Cancelar", key="btn_cancelar_bottom", use_container_width=True):
+        if st.button("❌ Cancelar", key="btn_cancelar_bottom", width="stretch"):
             st.session_state["modo_editar_nombres"] = False
             st.rerun()
 
     with b3:
         if cont_sel != "➕ Nuevo Contrato / Componente" and cont_final in contratos_dict:
-            if st.button("🗑️ Eliminar Contrato", use_container_width=True):
+            if st.button("🗑️ Eliminar Contrato", width="stretch"):
                 del estructura_actual[alcance_final][sub_final][obra_final][cont_final]
                 res = guardar_estructura_github(estructura_actual, sha_actual)
                 if res.status_code in [200, 201]:
@@ -474,6 +531,7 @@ _CLAVES_NO_OBRA = {
     "ruta_guardado_local",
     "urls_excluidas",
     "carpetas_config",
+    "carpetas_cierre",
     "carpetas",
     "campos_personalizados",
     "id_campo_fecha",
@@ -548,17 +606,19 @@ def obtener_info_contrato(alcance: str, subproyecto: str, tipo_obra: str, contra
     )
     raw_info = dict(contratos_dict.get(contrato, {}) or {}) if isinstance(contratos_dict, dict) else {}
 
-    carpetas_raw = raw_info.get("carpetas") or raw_info.get("carpetas_config") or []
     carpetas_norm = []
-    if isinstance(carpetas_raw, list):
-        for c in carpetas_raw:
-            if isinstance(c, dict):
-                item_c = dict(c)
-                if "carpeta" not in item_c and "nombre" in item_c:
-                    item_c["carpeta"] = item_c["nombre"]
-                if "nombre_pestana" not in item_c and "carpeta" in item_c:
-                    item_c["nombre_pestana"] = item_c["carpeta"]
-                carpetas_norm.append(item_c)
+    for clave_lista, grupo in (("carpetas_config", "OPERATIVA"), ("carpetas_cierre", "CIERRE DOCUMENTAL")):
+        lista_raw = raw_info.get(clave_lista) or ([] if clave_lista == "carpetas_cierre" else raw_info.get("carpetas", []))
+        if isinstance(lista_raw, list):
+            for c in lista_raw:
+                if isinstance(c, dict):
+                    item_c = dict(c)
+                    if "carpeta" not in item_c and "nombre" in item_c:
+                        item_c["carpeta"] = item_c["nombre"]
+                    if "nombre_pestana" not in item_c and "carpeta" in item_c:
+                        item_c["nombre_pestana"] = item_c["carpeta"]
+                    item_c["grupo_carpeta"] = grupo
+                    carpetas_norm.append(item_c)
 
     raw_info["carpetas"] = carpetas_norm
     raw_info.setdefault("campos_personalizados", cfg_sub.get("campos_personalizados", {}))
