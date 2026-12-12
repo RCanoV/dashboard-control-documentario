@@ -332,7 +332,8 @@
                         {
                             "nombre": "Planos AS BUILT",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.4lKp7659QoG7BWZnbXveGg&viewModel=detail&moduleId=folders",
-                            "longitud_maxima": 30
+                            "longitud_maxima": 30,
+                            "cantidad_entregables": 461
                         },
                         {
                             "nombre": "LIQUIDACION",
