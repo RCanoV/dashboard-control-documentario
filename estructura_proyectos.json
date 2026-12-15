@@ -493,6 +493,7 @@
                     "nombre_supervisor": "Ing. BISA / Supervisor Asignado",
                     "coordinador_shp": "Joseph Beltran",
                     "administrador_contratos": "Victor Calvo",
+                    "ruta_guardado_local": "",
                     "urls_excluidas": [
                         "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.Bji4Uop7SSGwBSj2kKdmLg&viewModel=detail&moduleId=folders",
                         "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.ZUirAImDTluEAH7D1z2xCA&viewModel=detail&moduleId=folders"
@@ -522,6 +523,14 @@
                             "nombre": "RNCs",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.J8zAgoEdRFOlCo4FwXmVHg&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 7
+                        }
+                    ],
+                    "carpetas_cierre": [
+                        {
+                            "nombre": "Planos AS BUILT",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.j2X7H_liTrSl8KMAklWMYg&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 30,
+                            "cantidad_entregables": 1176
                         }
                     ]
                 },
