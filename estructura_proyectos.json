@@ -403,22 +403,22 @@
                             "cantidad_entregables": 126
                         },
                         {
-                            "nombre": "Liquidacion",
+                            "nombre": "LIQUIDACION",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.zXUvXQrNRIyCHD34QFmRoA&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 1
                         },
                         {
-                            "nombre": "Dossier Calidad",
+                            "nombre": "DOSSIER DE CALIDAD",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.PaoG7aJcTAqMzmJlhL7FRQ&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 1
                         },
                         {
-                            "nombre": "Dossier Seguridad",
+                            "nombre": "DOSSIER DE SEGURIDAD",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.roZ4mIxcQm-ZIW8Hk-iliQ&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 1
                         },
                         {
-                            "nombre": "Dossier Medio Ambiente",
+                            "nombre": "DOSSIER DE MEDIO AMBIENTE",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.56RGPx_TSlOzitS3EDKKUw&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 1
                         }
