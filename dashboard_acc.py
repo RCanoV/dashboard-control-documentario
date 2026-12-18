@@ -109,6 +109,33 @@ def obtener_config_columnas_porcentaje(df: pd.DataFrame) -> dict:
     return cfg
 
 
+def preparar_tabla_resumen_con_link_retraso(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Convierte MAYOR RETRASO en hipervínculo para Streamlit usando MAYOR RETRASO_URL."""
+    if df is None or df.empty:
+        return df, {}
+    df_vis = df.copy()
+    col_cfg = obtener_config_columnas_porcentaje(df_vis)
+
+    if "MAYOR RETRASO" in df_vis.columns and "MAYOR RETRASO_URL" in df_vis.columns:
+        urls = df_vis["MAYOR RETRASO_URL"].fillna("").astype(str).str.strip()
+        textos = df_vis["MAYOR RETRASO"].fillna("").astype(str)
+        if urls.str.startswith("http").any():
+            df_vis["MAYOR RETRASO"] = [
+                f"{u}#doc={t}" if u.startswith("http") else t
+                for t, u in zip(textos, urls)
+            ]
+            col_cfg["MAYOR RETRASO"] = st.column_config.LinkColumn(
+                "MAYOR RETRASO",
+                display_text=r"#doc=(.+)$",
+                help="Haz clic para abrir el documento con mayor retraso en Autodesk ACC",
+            )
+        df_vis = df_vis.drop(columns=["MAYOR RETRASO_URL"])
+    elif "MAYOR RETRASO_URL" in df_vis.columns:
+        df_vis = df_vis.drop(columns=["MAYOR RETRASO_URL"])
+
+    return df_vis, col_cfg
+
+
 def formatear_tabla_tabular(df: pd.DataFrame, cols_jerarquia: list[str]) -> pd.DataFrame:
     if df is None or df.empty:
         return df
@@ -192,6 +219,7 @@ def construir_tabla_por_apartado_con_subtotales(df_res_carp: pd.DataFrame) -> pd
             "AVANCE DOC. (%)": av_doc_ap,
             "AVANCE FÍSICO (%)": av_fis_ap,
             "MAYOR RETRASO": f"Av. Doc: {av_doc_ap:.1f}% | Av. Fís: {av_fis_ap:.1f}%",
+            "MAYOR RETRASO_URL": "",
         })
 
         tot_cer += c_cer
@@ -216,6 +244,7 @@ def construir_tabla_por_apartado_con_subtotales(df_res_carp: pd.DataFrame) -> pd
             "AVANCE DOC. (%)": av_doc_tot,
             "AVANCE FÍSICO (%)": av_fis_tot,
             "MAYOR RETRASO": f"Av. Doc: {av_doc_tot:.1f}% | Av. Fís: {av_fis_tot:.1f}%",
+            "MAYOR RETRASO_URL": "",
         })
 
     return pd.DataFrame(filas_salida)
@@ -233,6 +262,13 @@ def _estilo_filas_subtotales_y_estado(df: pd.DataFrame, col_pendiente: str = Non
             return ["background-color: #1A365D; color: #FFFFFF; font-weight: 700;" for _ in row]
         if etiqueta.startswith("SUBTOTAL"):
             return ["background-color: #E2E8F0; color: #1A365D; font-weight: 700;" for _ in row]
+
+        # Estilos dinámicos para la tabla agrupada por PENDIENTE POR -> ESTADO
+        if col_etiqueta == "ESTADO":
+            if etiqueta.startswith("•"):
+                return ["background-color: #FFFFFF; color: #334155; font-weight: 400;" for _ in row]
+            bg, fg = obtener_colores_estado(etiqueta)
+            return [f"background-color: {bg}; color: {fg}; font-weight: 700;" for _ in row]
 
         if col_pen_real and col_pen_real in row.index:
             bg, fg = obtener_colores_estado(row[col_pen_real])
@@ -747,6 +783,7 @@ def construir_resumen_carpeta(
             "AVANCE DOC. (%)": 0.0,
             "AVANCE FÍSICO (%)": 0.0,
             "MAYOR RETRASO": "Sin datos",
+            "MAYOR RETRASO_URL": "",
         }
 
     if encontrados > 0:
@@ -779,6 +816,8 @@ def construir_resumen_carpeta(
 
     col_pen_real = resolver_col_pendiente(df_calc, col_pendiente) if not df_calc.empty else None
     mayor_retraso = "Sin recibidos" if (encontrados == 0 and no_recibidos > 0) else "Sin pendientes"
+    mayor_retraso_url = ""
+
     if not df_calc.empty:
         df_abiertos = df_calc[~(mask_cerrados_puros | mask_anulados)].copy()
         if not df_abiertos.empty and "DIAS" in df_abiertos.columns:
@@ -789,6 +828,10 @@ def construir_resumen_carpeta(
                 d_max = int(df_abiertos.loc[idx_max, "DIAS_NUM"])
                 resp = str(df_abiertos.loc[idx_max, col_pen_real]).strip() if col_pen_real else "Sin Asignar"
                 mayor_retraso = f"{cod} ({d_max} d) [{resp}]"
+                if "URL_DOC" in df_abiertos.columns:
+                    raw_url = str(df_abiertos.loc[idx_max, "URL_DOC"] or "").strip()
+                    if raw_url.startswith("http"):
+                        mayor_retraso_url = raw_url
             else:
                 mayor_retraso = "Sin retrasos"
 
@@ -801,6 +844,7 @@ def construir_resumen_carpeta(
         "AVANCE DOC. (%)": avance_doc,
         "AVANCE FÍSICO (%)": avance_fisico,
         "MAYOR RETRASO": mayor_retraso,
+        "MAYOR RETRASO_URL": mayor_retraso_url,
     }
 
 
@@ -809,6 +853,7 @@ def construir_tabla_resumen_por_estado(
     incluir_total: bool = True,
     no_recibidos_extra: int = 0,
     apartados_por_carpeta: dict | None = None,
+    col_pendiente: str = "PENDIENTE POR",
 ) -> pd.DataFrame:
     n_norec = max(0, int(no_recibidos_extra or 0))
     ap_map = apartados_por_carpeta or {}
@@ -824,8 +869,24 @@ def construir_tabla_resumen_por_estado(
         .fillna("")
         .astype(str)
         .str.strip()
-        .replace({"": "Sin Estado", "nan": "Sin Estado", "None": "Sin Estado"})
+        .str.upper()
+        .replace({"": "SIN ESTADO", "NAN": "SIN ESTADO", "NONE": "SIN ESTADO"})
     )
+
+    col_pen_real = resolver_col_pendiente(df_src, col_pendiente)
+    if col_pen_real:
+        s_pen = (
+            df_src[col_pen_real]
+            .fillna("")
+            .astype(str)
+            .str.strip()
+            .str.upper()
+            .replace({"": "SIN ASIGNAR", "NAN": "SIN ASIGNAR", "NONE": "SIN ASIGNAR"})
+        )
+        mask_anu = obtener_mascara_anulados_o_rechazados(df_src, col_pendiente)
+        df_src["_RESP_NORM"] = s_pen.mask(mask_anu, "ANULADO")
+    else:
+        df_src["_RESP_NORM"] = "SIN ASIGNAR"
 
     if "APARTADO" not in df_src.columns:
         if "CARPETA" in df_src.columns:
@@ -845,24 +906,44 @@ def construir_tabla_resumen_por_estado(
         apartados_lista.append("CIERRE DOCUMENTAL")
 
     total_global_real = int(len(df_src)) + n_norec
+    roles_fin = ["CERRADO", "ANULADO", "NO RECIBIDOS"]
     filas_salida = []
 
     for ap in apartados_lista:
-        sub_ap = df_src[df_src["APARTADO"] == ap]
-        vc_ap = sub_ap["ESTADO"].value_counts().to_dict() if not sub_ap.empty else {}
+        sub_ap = df_src[df_src["APARTADO"] == ap].copy()
         nr_ap = n_norec if (ap == "CIERRE DOCUMENTAL" or len(apartados_lista) == 1) else 0
-        if nr_ap > 0:
-            vc_ap["NO RECIBIDOS"] = int(vc_ap.get("NO RECIBIDOS", 0)) + nr_ap
 
-        tot_ap = int(sum(vc_ap.values()))
+        if nr_ap > 0:
+            df_nr = pd.DataFrame([
+                {"APARTADO": ap, "ESTADO": "NO RECIBIDOS", "_RESP_NORM": "NO RECIBIDOS"}
+            ] * nr_ap)
+            sub_ap = pd.concat([sub_ap, df_nr], ignore_index=True)
+
+        tot_ap = int(len(sub_ap))
         if tot_ap == 0:
             continue
 
-        for idx_e, (est_nom, cnt_e) in enumerate(sorted(vc_ap.items(), key=lambda x: -x[1])):
-            cnt_int = int(cnt_e)
+        resp_unicos = list(sub_ap["_RESP_NORM"].unique())
+        resp_abiertos = sorted([r for r in resp_unicos if r not in roles_fin])
+        resp_cierre = [r for r in roles_fin if r in resp_unicos]
+        orden_resps = resp_abiertos + resp_cierre
+
+        filas_ap = []
+        for resp in orden_resps:
+            sub_resp = sub_ap[sub_ap["_RESP_NORM"] == resp]
+            cnt_resp = int(len(sub_resp))
+            filas_ap.append((resp, cnt_resp))
+
+            vc_est = sub_resp["ESTADO"].value_counts().to_dict()
+            # Evita repetir sub-fila cuando el único estado se llama igual que el grupo
+            if not (len(vc_est) == 1 and next(iter(vc_est.keys())) == resp):
+                for est_nom, cnt_e in sorted(vc_est.items(), key=lambda x: -x[1]):
+                    filas_ap.append((f"• {est_nom}", int(cnt_e)))
+
+        for idx_e, (etiqueta_e, cnt_int) in enumerate(filas_ap):
             filas_salida.append({
                 "APARTADO": ap if idx_e == 0 else "",
-                "ESTADO": est_nom,
+                "ESTADO": etiqueta_e,
                 "CANTIDAD": cnt_int,
                 "PORCENTAJE (%)": round(cnt_int / max(1, total_global_real) * 100, 1),
             })
@@ -1205,12 +1286,27 @@ def renderizar_graficos_carpeta(
             st.plotly_chart(fig_p, width="stretch", key=f"graf_pen_{nombre_carpeta}")
 
     with g2:
-        df_est = construir_tabla_resumen_por_estado(df_t, incluir_total=False, no_recibidos_extra=n_norec)
+        df_est = construir_tabla_resumen_por_estado(
+            df_t,
+            incluir_total=False,
+            no_recibidos_extra=n_norec,
+            col_pendiente=col_pendiente,
+        )
         if not df_est.empty:
-            df_est_g = df_est[
+            df_est_base = df_est[
                 (~df_est["ESTADO"].astype(str).str.startswith("SUBTOTAL", na=False))
                 & (df_est["ESTADO"] != "TOTAL GENERAL")
-            ].groupby("ESTADO", as_index=False)["CANTIDAD"].sum()
+            ].copy()
+            # Evitar doble conteo excluyendo filas padre cuando tienen sub-filas "• "
+            estados_str = df_est_base["ESTADO"].astype(str).tolist()
+            mantener = []
+            for i, e_txt in enumerate(estados_str):
+                siguiente_es_hijo = (i + 1 < len(estados_str)) and estados_str[i + 1].startswith("• ")
+                mantener.append(e_txt.startswith("• ") or not siguiente_es_hijo)
+            df_est_g = df_est_base[mantener].copy()
+            df_est_g["ESTADO"] = df_est_g["ESTADO"].astype(str).str.replace(r"^•\s*", "", regex=True)
+            df_est_g = df_est_g.groupby("ESTADO", as_index=False)["CANTIDAD"].sum()
+
             fig_e = px.bar(
                 df_est_g,
                 x="ESTADO",
@@ -1319,6 +1415,9 @@ def exportar_df_a_excel(
 
     fila_ini = 9
     df_exp = normalizar_columnas_mayusculas(df) if df is not None else pd.DataFrame()
+    if "MAYOR RETRASO_URL" in df_exp.columns:
+        df_exp = df_exp.drop(columns=["MAYOR RETRASO_URL"])
+
     if not df_exp.empty:
         cols_exp = list(df_exp.columns)
         for col_num, col_name in enumerate(cols_exp, 1):
@@ -1424,6 +1523,9 @@ def exportar_df_a_pdf(
     elements.append(Spacer(1, 12))
 
     df_exp = normalizar_columnas_mayusculas(df) if df is not None else pd.DataFrame()
+    if "MAYOR RETRASO_URL" in df_exp.columns:
+        df_exp = df_exp.drop(columns=["MAYOR RETRASO_URL"])
+
     if not df_exp.empty:
         enc = [Paragraph(str(c).upper(), header_style) for c in df_exp.columns]
         mat = [enc]
@@ -1888,7 +1990,7 @@ def exportar_reporte_ejecutivo_pdf(
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
             ]))
 
-        # 2. Resumen por Estado
+        # 2. Resumen por Estado agrupado por PENDIENTE POR
         df_est = construir_tabla_resumen_por_estado(
             df_docs_sub,
             incluir_total=True,
@@ -1901,7 +2003,7 @@ def exportar_reporte_ejecutivo_pdf(
             mat_e = [[Paragraph(h, st_hdr) for h in ["ESTADO", "CANTIDAD", "PORCENTAJE (%)"]]]
             for _, r in df_est.iterrows():
                 est_lbl = str(r["ESTADO"])
-                es_tot = est_lbl == "TOTAL GENERAL" or est_lbl.startswith("SUBTOTAL")
+                es_tot = not est_lbl.startswith("•")
                 st_usar = st_cb if es_tot else st_cell_sm
                 mat_e.append([
                     Paragraph(_esc(est_lbl), st_usar),
@@ -2269,7 +2371,11 @@ def _render_vista_carpeta(
     k7.metric("📈 Avance Físico", f"{res_k['AVANCE FÍSICO (%)']:.1f}%", help="Literal: 65% | Numérico abierto: 95% | Numérico cerrado: 100% | No recibidos: 0% | Anulado: N/A")
 
     if res_k["MAYOR RETRASO"] not in ("Sin datos", "Sin pendientes", "Sin retrasos", "Sin recibidos"):
-        st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
+        url_mr = str(res_k.get("MAYOR RETRASO_URL", "") or "").strip()
+        if url_mr.startswith("http"):
+            st.warning(f"⏰ **Mayor retraso abierto:** [{res_k['MAYOR RETRASO']}]({url_mr})")
+        else:
+            st.warning(f"⏰ **Mayor retraso abierto:** {res_k['MAYOR RETRASO']}")
 
     ap_map_local = {}
     if df_t is not None and not df_t.empty and "CARPETA" in df_t.columns and "APARTADO" in df_t.columns:
@@ -2306,6 +2412,7 @@ def _render_vista_carpeta(
                 incluir_total=True,
                 no_recibidos_extra=no_rec,
                 apartados_por_carpeta=ap_map_local,
+                col_pendiente=col_pendiente,
             )
             st.dataframe(
                 _estilo_filas_subtotales_y_estado(df_res_estado, None),
@@ -2652,12 +2759,13 @@ if modo_vista == "📁 Detalle de Contrato":
                 df_res_por_carp_raw = pd.DataFrame(filas_res_carp_contrato)
                 df_res_por_carp = construir_tabla_por_apartado_con_subtotales(df_res_por_carp_raw)
                 if not df_res_por_carp.empty:
+                    df_res_carp_vis, col_cfg_carp = preparar_tabla_resumen_con_link_retraso(df_res_por_carp)
                     with st.expander("📊 Desglose por Apartado, Avance y Total General", expanded=True):
                         st.dataframe(
-                            _estilo_filas_subtotales_y_estado(df_res_por_carp, None),
+                            _estilo_filas_subtotales_y_estado(df_res_carp_vis, None),
                             width="stretch",
                             hide_index=True,
-                            column_config=obtener_config_columnas_porcentaje(df_res_por_carp),
+                            column_config=col_cfg_carp,
                         )
 
                 df_v_todas = pd.concat(dfs_v_all, ignore_index=True) if dfs_v_all else pd.DataFrame(columns=["CARPETA"] + ORDEN_COLUMNAS_DASHBOARD)
@@ -2957,20 +3065,22 @@ elif modo_vista == "🗂️ Consolidado":
             )
 
         st.markdown(f"#### 📋 Resumen Agrupado por {agrup_actual}")
+        df_agrupado_vis, col_cfg_agrup = preparar_tabla_resumen_con_link_retraso(df_agrupado)
         st.dataframe(
-            df_agrupado,
+            df_agrupado_vis,
             width="stretch",
             hide_index=True,
-            column_config=obtener_config_columnas_porcentaje(df_agrupado),
+            column_config=col_cfg_agrup,
         )
 
         if not df_detalle.empty:
+            df_det_vis, col_cfg_det = preparar_tabla_resumen_con_link_retraso(df_detalle)
             with st.expander("📂 Ver desglose por Apartado y Carpeta", expanded=False):
                 st.dataframe(
-                    _estilo_filas_subtotales_y_estado(df_detalle, None),
+                    _estilo_filas_subtotales_y_estado(df_det_vis, None),
                     width="stretch",
                     hide_index=True,
-                    column_config=obtener_config_columnas_porcentaje(df_detalle),
+                    column_config=col_cfg_det,
                 )
 
         nombre_archivo_cons = f"Consolidado_{agrup_actual}".replace(" ", "_")
@@ -2997,7 +3107,7 @@ elif modo_vista == "🗂️ Consolidado":
 # --- 3. Reporte Global ---
 elif modo_vista == "🌐 Reporte Global":
     st.subheader("🌐 Reporte Global de Contratos")
-    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v11"
+    clave_corte_global = f"{periodo_actual}_v{st.session_state.version_cache}_rev_v12"
 
     if st.session_state.get("reporte_global_corte") != clave_corte_global:
         items_glob = listar_carpetas_de_estructura(ESTRUCTURA_PROYECTOS)
@@ -3207,11 +3317,12 @@ elif modo_vista == "🌐 Reporte Global":
                 df_glob,
                 ["ALCANCE", "SUBPROYECTO", "TIPO DE OBRA", "CONTRATO", "APARTADO"],
             )
+            df_glob_vis, col_cfg_glob = preparar_tabla_resumen_con_link_retraso(df_glob_tabular)
             st.dataframe(
-                df_glob_tabular,
+                df_glob_vis,
                 width="stretch",
                 hide_index=True,
-                column_config=obtener_config_columnas_porcentaje(df_glob_tabular),
+                column_config=col_cfg_glob,
             )
 
             meta_glob_export = {
