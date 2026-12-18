@@ -9249,6 +9249,7 @@
     },
     "I25G40 Mina 09 y 10 - C630 - PENDIENTES SHP": {
         "activo": true,
+        "incluir_resumen_estado": true,
         "modo_envio": "☁️ Nube (GitHub + Gmail)",
         "filtro_alcance": [
             "Proyectos Mayores"
@@ -9266,8 +9267,10 @@
                 "tipo_obra": "Estudios",
                 "contrato": "CGI-SHP-030-2026 Estudio Geotecnico y Topografico",
                 "carpeta": "Estudio",
+                "grupo_carpeta": "OPERATIVA",
                 "url": "https://acc.autodesk.com/docs/files/projects/4b6267f3-3668-46b1-ad43-7736ac60d7c1?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.uG9xlgHiS7K_YXJCsemrwQ&viewModel=detail&moduleId=folders",
-                "longitud_maxima": 10,
+                "longitud_maxima": 30,
+                "cantidad_entregables": 0,
                 "config_sub": {
                     "campos_personalizados": {
                         "12464893": "REV",
@@ -9296,8 +9299,10 @@
                 "tipo_obra": "Estudios",
                 "contrato": "CGI-SHP-030-2026 Estudio Geotecnico y Topografico",
                 "carpeta": "Cronograma",
+                "grupo_carpeta": "OPERATIVA",
                 "url": "https://acc.autodesk.com/docs/files/projects/4b6267f3-3668-46b1-ad43-7736ac60d7c1?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.XrfMm5RpRG-UYRf7hGUAzQ&viewModel=detail&moduleId=folders",
                 "longitud_maxima": 10,
+                "cantidad_entregables": 0,
                 "config_sub": {
                     "campos_personalizados": {
                         "12464893": "REV",
@@ -9326,8 +9331,10 @@
                 "tipo_obra": "Estudios",
                 "contrato": "CGI-SHP-030-2026 Estudio Geotecnico y Topografico",
                 "carpeta": "Cartas",
+                "grupo_carpeta": "OPERATIVA",
                 "url": "https://acc.autodesk.com/docs/files/projects/4b6267f3-3668-46b1-ad43-7736ac60d7c1?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.fhjB6fE6R6-deJ-UKjnv6A&viewModel=detail&moduleId=folders",
                 "longitud_maxima": 10,
+                "cantidad_entregables": 0,
                 "config_sub": {
                     "campos_personalizados": {
                         "12464893": "REV",
@@ -9356,8 +9363,10 @@
                 "tipo_obra": "Estudios",
                 "contrato": "CGI-SHP-030-2026 Estudio Geotecnico y Topografico",
                 "carpeta": "Valorizaciones",
+                "grupo_carpeta": "OPERATIVA",
                 "url": "https://acc.autodesk.com/docs/files/projects/4b6267f3-3668-46b1-ad43-7736ac60d7c1?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.SIWEjMAOThqbni1Qx7FE0w&viewModel=detail&moduleId=folders",
                 "longitud_maxima": 10,
+                "cantidad_entregables": 0,
                 "config_sub": {
                     "campos_personalizados": {
                         "12464893": "REV",
@@ -9401,7 +9410,8 @@
         ],
         "para": [
             "nchura@shp.pe",
-            "mloyola@shp.pe"
+            "mloyola@shp.pe",
+            "jfloresq@shp.pe"
         ],
         "cc": [
             "rcano@shp.pe",
@@ -9420,8 +9430,7 @@
             "ESTADO",
             "PENDIENTE POR",
             "DIAS_TRANSCURRIDOS"
-        ],
-        "incluir_resumen_estado": true
+        ]
     },
     "I25G50 Subestacion Mina II -  Construccion y Procura C602 - PENDIENTES BSIET CCCC": {
         "activo": true,
