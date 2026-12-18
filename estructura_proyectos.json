@@ -1174,7 +1174,7 @@
                         {
                             "nombre": "Estudio",
                             "url": "https://acc.autodesk.com/docs/files/projects/4b6267f3-3668-46b1-ad43-7736ac60d7c1?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.uG9xlgHiS7K_YXJCsemrwQ&viewModel=detail&moduleId=folders",
-                            "longitud_maxima": 10
+                            "longitud_maxima": 30
                         },
                         {
                             "nombre": "Cronograma",
@@ -1191,7 +1191,8 @@
                             "url": "https://acc.autodesk.com/docs/files/projects/4b6267f3-3668-46b1-ad43-7736ac60d7c1?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.SIWEjMAOThqbni1Qx7FE0w&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 10
                         }
-                    ]
+                    ],
+                    "carpetas_cierre": []
                 }
             }
         }
