@@ -8907,7 +8907,17 @@
             "contdocmentsupmsn@covecperu.com",
             "cdoc@chec-nmmsg.com"
         ],
-        "cc": [],
+        "cc": [
+            "rcano@shp.pe",
+            "jherrera@shp.pe",
+            "jalvarez@shp.pe",
+            "amalaga@shp.pe",
+            "malmeyda@shp.pe",
+            "ingcalidadsupmsn@covecperu.com",
+            "gerproyectossupmsn@covecperu.com",
+            "chenhao@covecperu.com",
+            "jcornejo@shp.pe"
+        ],
         "asunto": "Reporte - {nombre_reporte} ({fecha})",
         "cuerpo": "Estimados,\n\nSe adjunta el reporte Seguimiento AS BUILT y RNCs",
         "columnas_excel": [
