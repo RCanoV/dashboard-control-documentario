@@ -963,7 +963,13 @@
                     "administrador_contratos": "Sergio Casado",
                     "ruta_guardado_local": "",
                     "urls_excluidas": [],
-                    "carpetas_config": [],
+                    "carpetas_config": [
+                        {
+                            "nombre": "RNCs",
+                            "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.ELhUnkHkRwi69-Y5i1qTjg&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 10
+                        }
+                    ],
                     "carpetas_cierre": [
                         {
                             "nombre": "Planos AS BUILT",
