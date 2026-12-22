@@ -8890,7 +8890,7 @@
                 "logica": "Y (AND)",
                 "campo": "PENDIENTE POR",
                 "operador": "está en (lista)",
-                "valor": "SHP, SUPERVISION, CONTRATISTA"
+                "valor": "SHP, SUPERVISION, CONTRATISTA, CERRADO"
             }
         ],
         "dias_semana": [
