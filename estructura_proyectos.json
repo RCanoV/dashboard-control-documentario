@@ -867,6 +867,7 @@
                     "nombre_supervisor": "Wilbert Salas",
                     "coordinador_shp": "Wilbert Salas",
                     "administrador_contratos": "Ivan Lima",
+                    "ruta_guardado_local": "",
                     "urls_excluidas": [
                         "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.jHdVvMt5R3CqypB631rH-w&viewModel=detail&moduleId=folders",
                         "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.06WrpTqRT9mbATvnXIuS6w&viewModel=detail&moduleId=folders"
@@ -896,6 +897,23 @@
                             "nombre": "RNCs",
                             "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.yyxKEKG3TGWscWS3MNsGkA&viewModel=detail&moduleId=folders",
                             "longitud_maxima": 7
+                        }
+                    ],
+                    "carpetas_cierre": [
+                        {
+                            "nombre": "DOSSIER DE MEDIO AMBIENTE",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.8I6R2BrSRfGaadX9Q8r60g&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 30
+                        },
+                        {
+                            "nombre": "DOSSIER DE SEGURIDAD",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.n8b-9gheQ6qsPAM8e2FX8A&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 30
+                        },
+                        {
+                            "nombre": "DOSSIER DE CALIDAD",
+                            "url": "https://acc.autodesk.com/docs/files/projects/24914611-716e-4e2b-a8a2-bf28757efbe9?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.PntyN1rKRZK1RYn0ySUGnA&viewModel=detail&moduleId=folders",
+                            "longitud_maxima": 30
                         }
                     ]
                 },
