@@ -1939,7 +1939,6 @@ def exportar_reporte_ejecutivo_pdf(
         return t
 
     def _bloque_revisiones_estado_y_pendiente(df_sub: pd.DataFrame, df_docs_sub: pd.DataFrame, paleta: dict):
-        ancho_lado = (ancho_util - 16) / 2
         st_sec = _st_seccion(paleta)
         st_cb = _st_cell_bold(paleta)
         nrec_sub = int(df_sub["NO RECIBIDOS"].sum()) if ("NO RECIBIDOS" in df_sub.columns and not df_sub.empty) else 0
@@ -1953,7 +1952,10 @@ def exportar_reporte_ejecutivo_pdf(
                 if int(g_c["NO RECIBIDOS"].sum()) > 0:
                     ent_map_sub[c_n] = int(g_c["TOTAL"].sum() - g_c["ANULADOS"].sum())
 
-        # 1. Avance físico por revisiones (por Apartado y Carpeta)
+        bloques = []
+
+        # 1. Avance físico por revisiones (a ancho completo, divisible entre páginas)
+        bloques.append(Paragraph("AVANCE FÍSICO POR REVISIONES (CARPETA)", st_sec))
         df_rev = construir_resumen_avance_revisiones(
             df_docs_sub,
             no_recibidos_extra=nrec_sub,
@@ -1961,9 +1963,9 @@ def exportar_reporte_ejecutivo_pdf(
             apartados_por_carpeta=ap_map_sub,
         )
         if df_rev is None or df_rev.empty:
-            t_rev = Paragraph("Sin datos de revisiones.", st_cell)
+            bloques.append(Paragraph("Sin datos de revisiones.", st_cell))
         else:
-            mat_r = [[Paragraph(h, st_hdr) for h in ["CARPETA", "LIT.", "N.AB", "N.CE", "N.REC", "AV.FÍS", "EXCL."]]]
+            mat_r = [[Paragraph(h, st_hdr) for h in ["CARPETA", "LIT. (65%)", "NUM. ABIERTA (95%)", "NUM. CERRADA (100%)", "NO RECIB. (0%)", "AVANCE FÍSICO (%)", "EXCL. (N/A)"]]]
             for _, r in df_rev.iterrows():
                 carp_lbl = str(r["CARPETA"])
                 es_tot = carp_lbl == "TOTAL GENERAL" or carp_lbl.startswith("SUBTOTAL")
@@ -1980,7 +1982,15 @@ def exportar_reporte_ejecutivo_pdf(
             t_rev = Table(
                 mat_r,
                 repeatRows=1,
-                colWidths=[ancho_lado * 0.30, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.11, ancho_lado * 0.15, ancho_lado * 0.11],
+                colWidths=[
+                    ancho_util * 0.34,
+                    ancho_util * 0.10,
+                    ancho_util * 0.12,
+                    ancho_util * 0.12,
+                    ancho_util * 0.10,
+                    ancho_util * 0.12,
+                    ancho_util * 0.10,
+                ],
             )
             t_rev.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
@@ -1989,8 +1999,12 @@ def exportar_reporte_ejecutivo_pdf(
                 ("TOPPADDING", (0, 0), (-1, -1), 2.2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
             ]))
+            bloques.append(t_rev)
 
-        # 2. Resumen por Estado agrupado por PENDIENTE POR
+        bloques.append(Spacer(1, 5))
+
+        # 2. Resumen por Estado agrupado por PENDIENTE POR (a ancho completo, divisible entre páginas)
+        bloques.append(Paragraph("RESUMEN POR ESTADO DOCUMENTARIO", st_sec))
         df_est = construir_tabla_resumen_por_estado(
             df_docs_sub,
             incluir_total=True,
@@ -1998,7 +2012,7 @@ def exportar_reporte_ejecutivo_pdf(
             apartados_por_carpeta=ap_map_sub,
         )
         if df_est is None or df_est.empty:
-            t_est = Paragraph("Sin datos de estado.", st_cell)
+            bloques.append(Paragraph("Sin datos de estado.", st_cell))
         else:
             mat_e = [[Paragraph(h, st_hdr) for h in ["ESTADO", "CANTIDAD", "PORCENTAJE (%)"]]]
             for _, r in df_est.iterrows():
@@ -2010,7 +2024,7 @@ def exportar_reporte_ejecutivo_pdf(
                     Paragraph(f"{int(r['CANTIDAD']):,}", st_usar),
                     Paragraph(f"{float(r['PORCENTAJE (%)']):.1f}%", st_usar),
                 ])
-            t_est = Table(mat_e, repeatRows=1, colWidths=[ancho_lado * 0.54, ancho_lado * 0.23, ancho_lado * 0.23])
+            t_est = Table(mat_e, repeatRows=1, colWidths=[ancho_util * 0.60, ancho_util * 0.20, ancho_util * 0.20])
             t_est.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["acento"])),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
@@ -2018,23 +2032,7 @@ def exportar_reporte_ejecutivo_pdf(
                 ("TOPPADDING", (0, 0), (-1, -1), 2.2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
             ]))
-
-        cont_sup = Table(
-            [
-                [Paragraph("AVANCE FÍSICO POR REVISIONES (CARPETA)", st_sec), Paragraph("RESUMEN POR ESTADO DOCUMENTARIO", st_sec)],
-                [t_rev, t_est],
-            ],
-            colWidths=[ancho_lado + 8, ancho_lado + 8],
-        )
-        cont_sup.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (0, -1), 0),
-            ("RIGHTPADDING", (0, 0), (0, -1), 8),
-            ("LEFTPADDING", (1, 0), (1, -1), 8),
-            ("RIGHTPADDING", (1, 0), (1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
+            bloques.append(t_est)
 
         # 3. Tabla Resumen por Pendiente Por (por Apartado y Carpeta) a ancho completo
         df_pen = construir_tabla_resumen_pendiente_por_carpeta(
@@ -2043,45 +2041,42 @@ def exportar_reporte_ejecutivo_pdf(
             entregables_por_carpeta=ent_map_sub,
             apartados_por_carpeta=ap_map_sub,
         )
-        if df_pen is None or df_pen.empty:
-            return [cont_sup]
+        if df_pen is not None and not df_pen.empty:
+            cols_pen = list(df_pen.columns)
+            mat_p = [[Paragraph(str(h), st_hdr) for h in cols_pen]]
+            estilos_p = [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["primario"])),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
+            ]
+            for r_idx_p, (_, r_p) in enumerate(df_pen.iterrows(), start=1):
+                carp_p_lbl = str(r_p.get("CARPETA", ""))
+                es_tot_p = carp_p_lbl == "TOTAL GENERAL" or carp_p_lbl.startswith("SUBTOTAL")
+                st_usar_p = st_cb if es_tot_p else st_cell_sm
+                if carp_p_lbl == "TOTAL GENERAL":
+                    estilos_p.append(("BACKGROUND", (0, r_idx_p), (-1, r_idx_p), colors.HexColor(paleta["suave"])))
+                elif carp_p_lbl.startswith("SUBTOTAL"):
+                    estilos_p.append(("BACKGROUND", (0, r_idx_p), (-1, r_idx_p), colors.HexColor(paleta["alterno"])))
 
-        cols_pen = list(df_pen.columns)
-        mat_p = [[Paragraph(str(h), st_hdr) for h in cols_pen]]
-        estilos_p = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(paleta["primario"])),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
-        ]
-        for r_idx_p, (_, r_p) in enumerate(df_pen.iterrows(), start=1):
-            carp_p_lbl = str(r_p.get("CARPETA", ""))
-            es_tot_p = carp_p_lbl == "TOTAL GENERAL" or carp_p_lbl.startswith("SUBTOTAL")
-            st_usar_p = st_cb if es_tot_p else st_cell_sm
-            if carp_p_lbl == "TOTAL GENERAL":
-                estilos_p.append(("BACKGROUND", (0, r_idx_p), (-1, r_idx_p), colors.HexColor(paleta["suave"])))
-            elif carp_p_lbl.startswith("SUBTOTAL"):
-                estilos_p.append(("BACKGROUND", (0, r_idx_p), (-1, r_idx_p), colors.HexColor(paleta["alterno"])))
+                fila_p = []
+                for idx_cp, col_p in enumerate(cols_pen):
+                    val_p = r_p[col_p]
+                    txt_p = _esc(val_p) if idx_cp < 2 else f"{int(val_p):,}"
+                    fila_p.append(Paragraph(txt_p, st_usar_p))
+                mat_p.append(fila_p)
 
-            fila_p = []
-            for idx_cp, col_p in enumerate(cols_pen):
-                val_p = r_p[col_p]
-                txt_p = _esc(val_p) if idx_cp < 2 else f"{int(val_p):,}"
-                fila_p.append(Paragraph(txt_p, st_usar_p))
-            mat_p.append(fila_p)
+            n_c_pen = len(cols_pen)
+            anchos_p = [ancho_util * 0.15, ancho_util * 0.21] + [(ancho_util * 0.64) / max(1, n_c_pen - 2)] * max(0, n_c_pen - 2)
+            t_pen = Table(mat_p, repeatRows=1, colWidths=anchos_p)
+            t_pen.setStyle(TableStyle(estilos_p))
 
-        n_c_pen = len(cols_pen)
-        anchos_p = [ancho_util * 0.15, ancho_util * 0.21] + [(ancho_util * 0.64) / max(1, n_c_pen - 2)] * max(0, n_c_pen - 2)
-        t_pen = Table(mat_p, repeatRows=1, colWidths=anchos_p)
-        t_pen.setStyle(TableStyle(estilos_p))
+            bloques.append(Spacer(1, 5))
+            bloques.append(Paragraph("RESUMEN POR PENDIENTE POR (POR APARTADO Y CARPETA)", st_sec))
+            bloques.append(t_pen)
 
-        return [
-            cont_sup,
-            Spacer(1, 5),
-            Paragraph("RESUMEN POR PENDIENTE POR (POR APARTADO Y CARPETA)", st_sec),
-            t_pen,
-        ]
+        return bloques
 
     def _filtrar_res(df_src: pd.DataFrame, alc=None, proy=None, tipo=None, cont=None) -> pd.DataFrame:
         if df_src is None or df_src.empty:
