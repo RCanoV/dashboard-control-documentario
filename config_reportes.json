@@ -8776,6 +8776,33 @@
                 "subproyecto": "998316 Nuevo Muelle San Nicolas",
                 "tipo_obra": "EPC Nuevo Muelle",
                 "contrato": "CGI-SHP-066-2024 Construccion Nuevo Muelle SN",
+                "carpeta": "RFI",
+                "grupo_carpeta": "OPERATIVA",
+                "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.pMQdKnsxSkmxPKLyMKG8Qw&viewModel=detail&moduleId=folders",
+                "longitud_maxima": 10,
+                "cantidad_entregables": 0,
+                "config_sub": {
+                    "campos_personalizados": {
+                        "10295605": "REV",
+                        "10295608": "PENDIENTE POR",
+                        "10295607": "FECHA",
+                        "10295613": "TIPO DOC",
+                        "10295610": "AREA",
+                        "10295611": "FASE",
+                        "10295612": "DISCIPLINA",
+                        "10295606": "ESTADO"
+                    },
+                    "id_campo_fecha": "10295607",
+                    "id_campo_pendiente": "10295608"
+                },
+                "urls_excluidas": [],
+                "ruta_guardado_local": ""
+            },
+            {
+                "alcance": "Proyectos Mayores",
+                "subproyecto": "998316 Nuevo Muelle San Nicolas",
+                "tipo_obra": "EPC Nuevo Muelle",
+                "contrato": "CGI-SHP-066-2024 Construccion Nuevo Muelle SN",
                 "carpeta": "Planos AS BUILT",
                 "grupo_carpeta": "CIERRE DOCUMENTAL",
                 "url": "https://acc.autodesk.com/docs/files/projects/3fe40740-4483-4ed9-895b-9cb579cd7b1d?folderUrn=urn%3Aadsk.wipprod%3Afs.folder%3Aco.JYeXkA13Quiif-P-f5Ea5g&viewModel=detail&moduleId=folders",
