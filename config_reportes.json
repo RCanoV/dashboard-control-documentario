@@ -8860,7 +8860,7 @@
             "jcornejo@shp.pe"
         ],
         "asunto": "Reporte - {nombre_reporte} ({fecha})",
-        "cuerpo": "Estimados,\n\nSe adjunta el reporte Seguimiento AS BUILT y RNCs",
+        "cuerpo": "Estimados,\n\nSe adjunta el reporte :\n\n- Planos As Built\n- RNCs\n- RFIs",
         "columnas_excel": [
             "AREA",
             "DISCIPLINA",
