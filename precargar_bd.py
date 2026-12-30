@@ -3,7 +3,12 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import pandas as pd
 
-from modulo_bd import bd_disponible, guardar_documentos_bd, depurar_cortes_antiguos_bd
+from modulo_bd import (
+    bd_disponible,
+    inicializar_bd,
+    guardar_documentos_bd,
+    depurar_cortes_antiguos_bd,
+)
 from modulo_acc import (
     obtener_hora_peru,
     obtener_periodo_actual,
@@ -153,6 +158,9 @@ def main():
     total_docs_guardados = 0
 
     print(f"🚀 Iniciando precarga paralela en Supabase | Corte: {periodo_corte} | Carpetas: {total_carpetas}")
+    # Se inicializa la BD una sola vez antes de lanzar los hilos
+    inicializar_bd()
+
     if not asegurar_token_acc(CLIENT_ID, CLIENT_SECRET):
         raise RuntimeError("No se pudo obtener token de Autodesk ACC.")
 
