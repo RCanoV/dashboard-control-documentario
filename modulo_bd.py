@@ -1,6 +1,8 @@
 import os
 import json
 import math
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 import pytz
 import pandas as pd
@@ -11,6 +13,10 @@ try:
     import streamlit as st
 except Exception:
     st = None
+
+
+_INIT_LOCK = threading.Lock()
+_BD_INICIALIZADA = False
 
 
 SQL_CREAR_TABLA = """
@@ -61,7 +67,7 @@ def obtener_dsn() -> str:
         return url
 
     host = _obtener_secreto("DB_HOST", "")
-    port = _obtener_secreto("DB_PORT", "5432")
+    port = _obtener_secreto("DB_PORT", "6543")
     dbname = _obtener_secreto("DB_NAME", "postgres")
     user = _obtener_secreto("DB_USER", "")
     password = _obtener_secreto("DB_PASSWORD", "")
@@ -75,20 +81,36 @@ def bd_disponible() -> bool:
     return bool(obtener_dsn())
 
 
+@contextmanager
 def obtener_conexion():
     dsn = obtener_dsn()
     if not dsn:
         raise RuntimeError("No está configurada DATABASE_URL ni las variables DB_HOST / DB_USER / DB_PASSWORD.")
-    return psycopg2.connect(dsn, connect_timeout=15)
+    conn = psycopg2.connect(dsn, connect_timeout=15)
+    try:
+        yield conn
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
-def inicializar_bd() -> bool:
+def inicializar_bd(forzar: bool = False) -> bool:
+    global _BD_INICIALIZADA
     if not bd_disponible():
         return False
-    with obtener_conexion() as conn:
-        with conn.cursor() as cur:
-            cur.execute(SQL_CREAR_TABLA)
-        conn.commit()
+    if _BD_INICIALIZADA and not forzar:
+        return True
+
+    with _INIT_LOCK:
+        if _BD_INICIALIZADA and not forzar:
+            return True
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+                cur.execute(SQL_CREAR_TABLA)
+            conn.commit()
+        _BD_INICIALIZADA = True
     return True
 
 
@@ -121,7 +143,7 @@ def limpiar_carpeta_corte_bd(periodo_corte: str, contrato: str, carpeta: str = N
         conn.commit()
 
 
-def depurar_cortes_antiguos_bd(dias_retencion: int = 30) -> int:
+def depurar_cortes_antiguos_bd(dias_retencion: int = 7) -> int:
     if not bd_disponible():
         return 0
     inicializar_bd()
@@ -166,11 +188,6 @@ def guardar_documentos_bd(
         return 0
 
     inicializar_bd()
-    if reemplazar_carpeta:
-        limpiar_carpeta_corte_bd(periodo_corte, contrato, carpeta)
-
-    if df_todo is None or df_todo.empty:
-        return 0
 
     columnas_fijas = {
         "CARPETA", "CODIGO", "REV", "DESCRIPCION", "FECHA",
@@ -181,53 +198,54 @@ def guardar_documentos_bd(
     filas_insert = []
     ahora_utc = datetime.now(pytz.UTC)
 
-    for _, row in df_todo.iterrows():
-        item_id = str(_limpiar_valor(row.get("ITEM_ID", ""))).strip()
-        codigo = str(_limpiar_valor(row.get("CODIGO", ""))).strip()
-        if not item_id and not codigo:
-            continue
-        if not item_id:
-            item_id = f"cod::{codigo}::rev::{_limpiar_valor(row.get('REV', ''))}"
+    if df_todo is not None and not df_todo.empty:
+        for _, row in df_todo.iterrows():
+            item_id = str(_limpiar_valor(row.get("ITEM_ID", ""))).strip()
+            codigo = str(_limpiar_valor(row.get("CODIGO", ""))).strip()
+            if not item_id and not codigo:
+                continue
+            if not item_id:
+                item_id = f"cod::{codigo}::rev::{_limpiar_valor(row.get('REV', ''))}"
 
-        dias_raw = _limpiar_valor(row.get("DIAS", 0))
-        try:
-            dias_int = int(float(dias_raw)) if str(dias_raw).strip() != "" else 0
-        except Exception:
-            dias_int = 0
+            dias_raw = _limpiar_valor(row.get("DIAS", 0))
+            try:
+                dias_int = int(float(dias_raw)) if str(dias_raw).strip() != "" else 0
+            except Exception:
+                dias_int = 0
 
-        extra_dict = {}
-        for col_name, val in row.items():
-            if col_name not in columnas_fijas:
-                val_limpio = _limpiar_valor(val)
-                if val_limpio != "":
-                    extra_dict[str(col_name)] = (
-                        val_limpio.isoformat()
-                        if hasattr(val_limpio, "isoformat")
-                        else str(val_limpio)
-                    )
+            extra_dict = {}
+            for col_name, val in row.items():
+                if col_name not in columnas_fijas:
+                    val_limpio = _limpiar_valor(val)
+                    if val_limpio != "":
+                        extra_dict[str(col_name)] = (
+                            val_limpio.isoformat()
+                            if hasattr(val_limpio, "isoformat")
+                            else str(val_limpio)
+                        )
 
-        filas_insert.append((
-            str(periodo_corte),
-            str(alcance or ""),
-            str(subproyecto or ""),
-            str(tipo_obra or ""),
-            str(contrato or ""),
-            str(carpeta or ""),
-            item_id,
-            codigo,
-            str(_limpiar_valor(row.get("REV", ""))).strip(),
-            str(_limpiar_valor(row.get("DESCRIPCION", ""))).strip(),
-            str(_limpiar_valor(row.get("FECHA", ""))).strip(),
-            str(_limpiar_valor(row.get("ESTADO", ""))).strip(),
-            str(_limpiar_valor(row.get("PENDIENTE POR", ""))).strip(),
-            dias_int,
-            str(_limpiar_valor(row.get("RUTA_EN_AUTODESK", ""))).strip(),
-            str(_limpiar_valor(row.get("URL_DOC", ""))).strip(),
-            json.dumps(extra_dict, ensure_ascii=False),
-            ahora_utc
-        ))
+            filas_insert.append((
+                str(periodo_corte),
+                str(alcance or ""),
+                str(subproyecto or ""),
+                str(tipo_obra or ""),
+                str(contrato or ""),
+                str(carpeta or ""),
+                item_id,
+                codigo,
+                str(_limpiar_valor(row.get("REV", ""))).strip(),
+                str(_limpiar_valor(row.get("DESCRIPCION", ""))).strip(),
+                str(_limpiar_valor(row.get("FECHA", ""))).strip(),
+                str(_limpiar_valor(row.get("ESTADO", ""))).strip(),
+                str(_limpiar_valor(row.get("PENDIENTE POR", ""))).strip(),
+                dias_int,
+                str(_limpiar_valor(row.get("RUTA_EN_AUTODESK", ""))).strip(),
+                str(_limpiar_valor(row.get("URL_DOC", ""))).strip(),
+                json.dumps(extra_dict, ensure_ascii=False),
+                ahora_utc
+            ))
 
-    if not filas_insert:
+    if not filas_insert and not reemplazar_carpeta:
         return 0
 
     sql_upsert = """
@@ -256,7 +274,13 @@ def guardar_documentos_bd(
 
     with obtener_conexion() as conn:
         with conn.cursor() as cur:
-            execute_values(cur, sql_upsert, filas_insert, page_size=500)
+            if reemplazar_carpeta:
+                cur.execute(
+                    "DELETE FROM documentos_acc WHERE periodo_corte = %s AND contrato = %s AND carpeta = %s",
+                    (periodo_corte, contrato, carpeta),
+                )
+            if filas_insert:
+                execute_values(cur, sql_upsert, filas_insert, page_size=500)
         conn.commit()
 
     return len(filas_insert)
