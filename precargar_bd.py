@@ -170,9 +170,9 @@ def main():
             except Exception as e:
                 print(f"❌ [{idx}/{total_carpetas}] Error: {e}")
 
-    eliminados = depurar_cortes_antiguos_bd(dias_retencion=30)
+    eliminados = depurar_cortes_antiguos_bd(dias_retencion=7)
     if eliminados > 0:
-        print(f"🧹 Limpieza Supabase: {eliminados} registros antiguos (>30 días) eliminados.")
+        print(f"🧹 Limpieza Supabase: {eliminados} registros antiguos (>7 días) eliminados.")
 
     print(f"🎉 Precarga finalizada. Total documentos guardados en Supabase: {total_docs_guardados}")
 
